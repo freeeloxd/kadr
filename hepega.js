@@ -11,10 +11,12 @@ function readWinner() {
     el.textContent.trim() === 'Победа' && el.getClientRects().length && el.parentElement.textContent.includes('%'));
   const title = marker?.previousElementSibling?.textContent.trim();
   if (!title) return null;
-  const draw = document.querySelector('a[href*="/auc/draw/"]')?.pathname || '';
+  const link = document.querySelector('a[href*="/auc/draw/"]');
+  const draw = link?.pathname || '';
   const dialog = [...document.querySelectorAll('div')].some(el =>
     !el.childElementCount && el.textContent.includes('Победитель розыгрыша') && el.getClientRects().length);
-  return { title, draw, dialog };
+  const proof = link?.origin === 'https://hepega.com' && draw.startsWith('/auc/draw/') ? link.href : undefined;
+  return { title, draw, dialog, proof };
 }
 
 async function submitLot(page,title){
@@ -32,26 +34,70 @@ async function submitLot(page,title){
   });
 }
 
-// Each hosted draw uses a fresh guest session, never a shared signed-in profile.
-async function guestDraw(titles, launch=()=>chromium.launch({headless:true,timeout:15000})) {
-  const browser=await launch();
-  const timer=setTimeout(()=>browser.close().catch(()=>{}),95000);
+// One idle preview at most on the small Render instance. Requests are serialized
+// by the HTTP handler. Never reuse a guest for a different list or visitor.
+let preview;
+async function guestWheel(titles, action, ticket, launch=()=>chromium.launch({headless:true,timeout:15000})) {
+  const saved=preview;
+  preview=undefined;
+  const key=JSON.stringify(titles);
+  let browser,page,timer,stage='launch';
+  if(saved){
+    clearTimeout(saved.timer);
+    if(ticket===saved.ticket && key===saved.key && action==='draw'){
+      ({browser,page}=saved);
+    }else await saved.browser.close().catch(()=>{});
+  }
   try {
-    const page=await browser.newPage({locale:'ru-RU',viewport:{width:1440,height:950}});
-    page.setDefaultTimeout(10000);
-    await page.goto(HOME,{waitUntil:'domcontentloaded',timeout:25000});
-    for (const title of titles) await submitLot(page,title);
-    await page.getByRole('link',{name:'Колесо',exact:true}).click();
-    await page.waitForURL(HOME+'/wheel',{waitUntil:'commit'});
-    const duration=page.getByRole('textbox',{name:'',exact:true}).first();
-    await duration.fill('5');
-    await duration.press('Tab');
-    await page.getByRole('button',{name:'Крутить!',exact:true}).click();
+    browser??=await launch();
+    timer=setTimeout(()=>browser.close().catch(()=>{}),90000);
+    if(!page){
+      stage='load';
+      page=await browser.newPage({locale:'ru-RU',viewport:{width:1440,height:950}});
+      page.setDefaultTimeout(15000);
+      await page.goto(HOME,{waitUntil:'domcontentloaded',timeout:25000});
+      await page.locator('#lot-name').waitFor();
+      stage='lots';
+      for (const title of titles) await submitLot(page,title);
+      stage='wheel';
+      await page.getByRole('link',{name:'Колесо',exact:true}).click();
+      await page.waitForURL(HOME+'/wheel',{waitUntil:'commit'});
+      const duration=page.getByRole('textbox',{name:'',exact:true}).first();
+      await duration.fill('5');
+      await duration.press('Tab');
+    }
+    const spin=page.getByRole('button',{name:'Крутить!',exact:true});
+    if(action==='preview'){
+      stage='preview';
+      await spin.waitFor();
+      await page.evaluate(()=>document.fonts.ready.then(()=>true));
+      const image=(await page.screenshot({type:'jpeg',quality:84})).toString('base64');
+      clearTimeout(timer);
+      const ticket=randomUUID();
+      timer=setTimeout(()=>{
+        if(preview?.ticket===ticket)preview=undefined;
+        browser.close().catch(()=>{});
+      },90000);
+      timer.unref();
+      preview={key,ticket,page,browser,timer};
+      return {image,ticket};
+    }
+    stage='spin';
+    await spin.click();
     await page.getByText('★ Победитель розыгрыша ★',{exact:true}).waitFor({timeout:60000});
+    stage='result';
     const result=await page.evaluate(readWinner);
     if (!result || !titles.includes(result.title)) throw new Error('Не удалось проверить результат Hepega.');
-    return result.title;
-  } finally {clearTimeout(timer);await browser.close();}
+    return {title:result.title,proof:result.proof};
+  } catch(e) {
+    e.stage=stage;
+    throw e;
+  } finally {
+    if(browser && browser!==preview?.browser){
+      clearTimeout(timer);
+      await browser.close().catch(()=>{});
+    }
+  }
 }
 
 class Auction {
@@ -133,6 +179,13 @@ class Auction {
       page.setDefaultTimeout(7500);
       if (action==='open') return;
       if (action==='wheel') {
+        if(new URL(page.url()).pathname==='/auc/wheel') return;
+        if(new URL(page.url()).pathname!=='/auc')await page.getByRole('link',{name:'Аукцион',exact:true}).click();
+        await page.locator('#lot-name').waitFor();
+        const rows=page.getByRole('button',{name:'Удалить',exact:true});
+        if(!(await rows.count()) && this.state.lots.length){
+          for(const lot of [...this.state.lots].reverse())await submitLot(page,lot.title);
+        }
         await page.getByRole('link',{name:'Колесо',exact:true}).click();
         await page.waitForURL(HOME+'/wheel',{waitUntil:'commit'});
         return;
@@ -154,4 +207,4 @@ class Auction {
     return job;
   }
 }
-module.exports = { Auction, readWinner, guestDraw };
+module.exports = { Auction, readWinner, guestWheel };

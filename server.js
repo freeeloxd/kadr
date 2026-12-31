@@ -5,7 +5,7 @@ const { execFile } = require('node:child_process');
 const https = require('node:https');
 const os = require('node:os');
 const fs = require('node:fs/promises');
-const {Auction,guestDraw} = require('./hepega');
+const {Auction,guestWheel} = require('./hepega');
 const {normalize,kinomigLinks,findWinnerWatchOptions} = require('./watch');
 const {chromium} = require('playwright');
 
@@ -35,7 +35,9 @@ const safeImage=value=>typeof value==='string' && /^https:\/\//.test(value) ? va
 function movieQuery({kind,from,to}) {
   if (!Object.hasOwn(categories,kind) || (from && !validYear(from)) || (to && !validYear(to)) ||
       (from && to && from>to)) throw new Error('Проверь фильтры.');
-  const url = new URL(process.env.KP_API_URL || 'https://api.kinopoisk.dev/v1.4/movie/random');
+  const endpoint=process.env.KP_API_URL;
+  const url = new URL(!endpoint || endpoint==='https://api.kinopoisk.dev/v1.4/movie/random'
+    ? 'https://api.poiskkino.dev/v1.5/movie/random' : endpoint);
   const p=url.searchParams;
   for (const type of categories[kind]) p.append('type',type);
   p.set('rating.kp','6-10');
@@ -124,13 +126,19 @@ async function handle(req,res) {
     return json(429,{error:'Слишком много запросов. Повтори через минуту.'});
   if(cloud && route==='/api/auction'){
     const titles=input?.titles;
-    if(input?.action!=='draw'||!Array.isArray(titles)||titles.length<2||titles.length>24||
+    if(!['preview','draw'].includes(input?.action)||!Array.isArray(titles)||titles.length<2||titles.length>24||
         titles.some(t=>typeof t!=='string'||!t.trim()||t.length>260||/[\r\n]/.test(t))||new Set(titles).size!==titles.length)
       return json(400,{error:'Выбери от 2 до 24 разных фильмов.'});
     if(drawing)return json(409,{error:'Идёт другой розыгрыш. Повтори через минуту.'});
     drawing=true;
-    try {return json(200,{title:await guestDraw(titles)});}
-    catch(e){console.warn('Hepega:',e.name);return json(502,{error:'Hepega не подтвердила результат. Попробуй ещё раз или открой аукцион вручную.'});}
+    try {return json(200,await guestWheel(titles,input.action,input.ticket));}
+    catch(e){
+      console.warn('Hepega:',e.stage,e.name);
+      const messages={launch:'Не удалось запустить браузер HeAuc.',load:'HeAuc не загрузился на сервере.',
+        lots:'HeAuc не подтвердил добавление всех вариантов.',wheel:'HeAuc не открыл колесо.',
+        preview:'Не удалось показать колесо HeAuc.',spin:'HeAuc не подтвердил завершение розыгрыша.'};
+      return json(502,{error:messages[e.stage]||'Не удалось проверить результат HeAuc.'});
+    }
     finally {drawing=false;}
   }
   if(route==='/api/pick'){

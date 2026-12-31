@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const paths={
+ dice:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM8 8h.1M16 8h.1M12 12h.1M8 16h.1M16 16h.1',
  shuffle:'M3 6h2c6 0 7 12 13 12h3m-4-4 4 4-4 4M3 18h2c2 0 3-1 4.5-3.2M14 9c1.4-2 2.4-3 4-3h3m-4-4 4 4-4 4',
  wheel:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 2v20M2 12h20M5 5l14 14m0-14L5 19M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
  bookmark:'M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z',
@@ -28,7 +29,7 @@ function el(tag,txt,cls){
  return node;
 }
 function read(key,fallback){try{return JSON.parse(localStorage.getItem('kadr.'+key))??fallback;}catch{return fallback;}}
-function write(key,value){try{localStorage.setItem('kadr.'+key,JSON.stringify(value));}catch{notice('Нет места для сохранения. Очисти историю.');}}
+function write(key,value){try{localStorage.setItem('kadr.'+key,JSON.stringify(value));return true;}catch{notice('Нет места для сохранения. Очисти историю.');return false;}}
 let toastTimeout;
 function notice(message){
  $('toast').textContent=message;$('toast').hidden=false;
@@ -46,7 +47,9 @@ const matches=m=>(!filters.selected.length||filters.selected.includes(m.kind))&&
 const allowed=()=>catalog.filter(matches);
 const rnd=list=>list[Math.floor(Math.random()*list.length)];
 const offline=location.protocol==='file:';
-let hosted=false;
+let hosted=offline,operation='',rotation=0;
+const canonical=s=>s.trim().replace(/\s+/g,' ').toLowerCase();
+const contains=(lots,m)=>lots.some(x=>x.movie?.id===m.id||canonical(x.title)===canonical(full(m)));
 const guestKey=()=> 'hepega.'+profile;
 const guestState=()=>read(guestKey(),{lots:[],winners:[]});
 const startHelp='Для связи с Hepega запусти сайт через npm start и открой http://127.0.0.1:4173.';
@@ -101,12 +104,18 @@ function updateButtons(){
  $('bookmark').setAttribute('aria-pressed',liked);
  $('bookmark').title=liked?'Убрать из избранного':'В избранное';
  $('bookmark').setAttribute('aria-label',$('bookmark').title);
- const added=auction.lots.some(x=>x.title===full(current));
+ const added=contains(auction.lots,current);
  $('add').innerHTML=icon(added?'check':'plus')+(added?'В колесе':'В колесо');
- $('add').disabled=pending||added;
+ $('add').disabled=pending||added||!loaded||!matches(current)||auction.lots.length>=24;
  $('count').hidden=!auction.lots.length;$('count').textContent=auction.lots.length;
  $('clearLots').hidden=!auction.lots.length;
- for(const id of ['openWheel','openAuction','clearLots','profile'])$(id).disabled=pending;
+ for(const id of ['openAuction','clearLots','profile','yearBtn','randomize','fillWheel'])$(id).disabled=pending;
+ for(const b of $('kinds').children)b.disabled=pending;
+ for(const b of $('profiles').children)b.disabled=pending;
+ $('spin').hidden=!hosted;
+ $('spin').disabled=$('openWheel').disabled=pending||!loaded||auction.lots.length<2;
+ $('openAuction').disabled=pending||(hosted&&!auction.lots.length);
+ $('roll').disabled=pending||busy;
 }
 function show(m){
  current=m;
@@ -154,7 +163,7 @@ async function roll(){
      $('status').hidden=false;
    }
  }finally{
-   busy=false;$('roll').disabled=false;$('roll').querySelector('span').textContent='Ещё вариант';
+   busy=false;updateButtons();$('roll').querySelector('span').textContent='Ещё вариант';
    if(retryFilters){retryFilters=false;return roll();}
  }
 }
@@ -227,6 +236,7 @@ function info(m,winner){
  }
  const url=m?'https://www.kinopoisk.ru/film/'+m.id+'/':'https://www.kinopoisk.ru/index.php?kp_query='+encodeURIComponent(title);
  modal(winner?'Победитель · '+title:title,more,options,link('Кинопоиск',url));
+ if(winner?.proof?.startsWith('https://hepega.com/auc/draw/'))$('modal').append(link('Проверить в HeAuc',winner.proof));
  api('watch',{title}).then(result=>{
    if(result.url?.startsWith('https://'))options.replaceChildren(link(result.label,result.url,'link'));
    else options.textContent=result.message;
@@ -238,92 +248,250 @@ function confirmAction(title,text,action){
  ok.onclick=()=>{$('dialog').close();action();};
  modal(title,el('p',text),ok);
 }
-function drawAuction(){
- $('connection').textContent=auction.connected?'Окно открыто':'Окно закрыто';
- $('explain').textContent='Профиль «'+profiles[profile]+'». Добавляй фильмы из подбора и крути колесо в открывшемся окне Hepega. У каждого лота вес 1. Результат появится здесь.';
- if(hosted){
-   $('connection').textContent='Гостевой режим';
-   $('explain').textContent='Список «'+profiles[profile]+'» хранится в этом браузере. При запуске передадим в новый гостевой аукцион Hepega от 2 до 24 названий с одинаковым весом. Результат появится здесь.';
-   $('openWheel').innerHTML=icon('wheel')+(pending?'Ждём результат…':'Крутить в Hepega');
-   $('openAuction').innerHTML='Сайт Hepega'+icon('external');
+const palette=['#c0f66a','#b79bff','#ffb278','#78dfd8','#ff94b1','#95baff','#f8de78'];
+const color=(i,n)=>i===n-1&&i>0&&i%palette.length===0?'#ff94b1':palette[i%palette.length];
+let layout;
+function paintDisc(){
+ const key=JSON.stringify(auction.lots.map(x=>x.title));
+ if(layout===key)return;
+ layout=key;rotation=0;
+ const disc=$('sectors'),n=auction.lots.length,step=360/(n||8);
+ disc.style.transform='rotate(0deg)';
+ disc.replaceChildren();
+ const stops=[];
+ for(let i=0;i<(n||8);i++){
+   const fill=n?color(i,n):i%2?'#383842':'#444451';
+   stops.push(fill+' '+i*step+'deg '+((i+1)*step-.6)+'deg','#19191c 0 '+(i+1)*step+'deg');
+   if(n){
+     const label=el('span',n>14?String(i+1):auction.lots[i].movie.title);
+     label.style.transform='translateY(-50%) rotate('+(i*step-90)+'deg)';
+     disc.append(label);
+   }
  }
- $('openWheel').disabled=pending;
- $('wheel').querySelector('h3').textContent=hosted?'Лоты для розыгрыша':'Отправленные лоты';
- tiles('lots',auction.lots.map(x=>x.movie),hosted?'Добавь минимум два фильма из подбора.':'Здесь появятся фильмы, отправленные в Hepega.');
+ disc.style.background='conic-gradient(from '+(-step/2)+'deg,'+stops.join(',')+')';
+ $('hub').innerHTML=n?String(n):icon('dice');
+}
+function pickIndex(count){
+ const buffer=new Uint32Array(1),limit=2**32-(2**32%count);
+ do{crypto.getRandomValues(buffer);}while(buffer[0]>=limit);
+ return buffer[0]%count;
+}
+async function animateWinner(index,count){
+ const disc=$('sectors'),start=rotation;
+ rotation=(360-index*360/count)%360;
+ const end=start+1800+((rotation-start+360)%360);
+ if(disc.animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+   const spin=disc.animate([{transform:'rotate('+start+'deg)'},{transform:'rotate('+end+'deg)'}],
+    {duration:4200,easing:'cubic-bezier(.12,.6,.1,1)'});
+   await spin.finished.catch(()=>{});
+ }
+ disc.style.transform='rotate('+rotation+'deg)';
+}
+function drawAuction(){
+ const n=auction.lots.length;
+ paintDisc();
+ const waiting={preview:'Добавляем варианты в HeAuc…',wheel:'HeAuc проводит розыгрыш…',spin:'Крутим колесо…',batch:'Подбираем варианты…',add:'Добавляем вариант…'};
+ $('connection').textContent=waiting[operation]||(!loaded?'Загружаем список…':n<2?(n?'Добавь ещё один вариант':'Добавь хотя бы два варианта'):'Равные шансы · '+(100/n).toLocaleString('ru-RU',{maximumFractionDigits:2})+'% у каждого');
+ $('explain').textContent=hosted?'«Крутить» запускает розыгрыш здесь. «Открыть HeAuc» передаст названия в гостевое колесо Hepega. Список «'+profiles[profile]+'» хранится в этом браузере.':'Лоты отправляются в окно Hepega профиля «'+profiles[profile]+'». Запусти розыгрыш в этом окне.';
+ $('openWheel').hidden=offline;
+ $('openAuction').innerHTML=hosted?'Скачать для HeAuc':'Аукцион'+icon('external');
+ $('lotsTitle').textContent='Варианты · '+n+'/24';
+ $('lots').replaceChildren();
+ if(!n)$('lots').append(el('p','Запусти рандомайзер или добавь фильмы по одному из подбора.','empty'));
+ auction.lots.forEach(({movie,title},i)=>{
+   const row=el('div'),b=el('button',null,'lot'),dot=el('i'),art=el('span',null,'cover');
+   dot.style.background=color(i,n);
+   art.append(cover(movie));
+   b.append(dot,art,el('span',(n>14?(i+1)+'. ':'')+title));
+   b.onclick=()=>info(movie);row.append(b);
+   if(hosted){
+     const remove=el('button',null,'round');remove.innerHTML=icon('x');
+     remove.setAttribute('aria-label','Убрать '+title);remove.disabled=pending;
+     remove.onclick=()=>send('remove',title);row.append(remove);
+   }
+   $('lots').append(row);
+ });
  $('winners').replaceChildren();
  if(!auction.winners.length)$('winners').append(el('p','Розыгрышей пока не было.','empty'));
  for(const item of auction.winners){
    const b=el('button',null,'winner');
-   b.innerHTML=icon('trophy');b.append(el('span',item.title),el('small',new Date(item.time).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})));
+   b.innerHTML=icon('trophy');b.append(el('span',item.title),el('small',(item.local?'Кадр':'HeAuc')+' · '+new Date(item.time).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})));
    b.onclick=()=>info(item.movie,item);$('winners').append(b);
  }
 }
 function applyAuction(data){
  const before=auction.winners[0]?.id;
- const changed=JSON.stringify(auction)!==JSON.stringify(data);
+ const changed=!loaded||JSON.stringify(auction)!==JSON.stringify(data);
  if(data.ttl!=null)ttl=data.ttl;
- auction=data;
+ const initial=!loaded;
+ loaded=true;auction=data;
  if(changed){updateButtons();if(route()==='wheel')drawAuction();}
  const winner=data.winners[0];
- if(winner&&winner.id!==before&&loaded)info(winner.movie,winner);
- loaded=true;
+ if(winner&&winner.id!==before&&!initial&&!$('dialog').open)info(winner.movie,winner);
 }
 async function sync(){
  const id=profile;
- if(pending||offline)return;
+ if(pending)return;
  try{const data=hosted?{cloud:true,ttl}:await api('status');if(id===profile&&!pending){
    const initial=!loaded;
    hosted=!!data.cloud;
    if(hosted)ttl=data.ttl;
    applyAuction(hosted?guestState():data);
-   if(hosted && initial && route()==='wheel')drawAuction();
    if(initial || (ttl>0 && historyItems.some(m=>Date.now()-m.time>=ttl*3600000))){
      expire();if(route()==='history')render();
    }
  }}
  catch{if(route()==='wheel')$('connection').textContent='Сервер недоступен';}
 }
-async function guestAction(action){
- const state=guestState();
- if(action==='clear')state.lots=[];
- if(action==='add'){
-   if(state.lots.length>=24)throw new Error('В списке уже 24 фильма. Начни новый список.');
-   if(!state.lots.some(x=>x.title===full(current)))state.lots.unshift({title:full(current),movie:current});
-   notice('Добавлено в список · '+profiles[profile]);
- }
- if(action==='wheel'){
-   if(state.lots.length<2)throw new Error('Добавь как минимум два фильма для розыгрыша.');
-   const {title}=await api('auction',{action:'draw',titles:state.lots.map(x=>x.title)});
-   const lot=state.lots.find(x=>x.title===title);
-   if(!lot)throw new Error('Не удалось определить победителя.');
-   state.winners.unshift({...lot,time:Date.now(),id:crypto.randomUUID()});
-   state.winners=state.winners.slice(0,100);
- }
- write(guestKey(),state);
+function saveGuest(state){
+ if(!write(guestKey(),state))throw new Error('В браузере нет места для списка. Освободи место и повтори.');
  applyAuction(state);
 }
-async function send(action){
+function exportLots(){
+ const file=el('a','Скачать kadr.txt','button primary');
+ const lines=auction.lots.map(x=>x.title.replace(/\s+/g,' ').trim()+' 1');
+ file.href='data:text/plain;charset=utf-8,'+encodeURIComponent(lines.join('\n'));
+ file.download='kadr.txt';
+ modal('Лоты для своей вкладки HeAuc',el('p','Скачай список. На сайте Hepega выбери «Архив» → «Список лотов в .txt» → «Загрузить» и выбери kadr.txt. Затем перейди в «Колесо».'),
+   file,link('Перейти на Hepega','https://hepega.com/auc'));
+}
+async function guestAction(action,arg){
+ let state=guestState();
+ if(action==='clear')state.lots=[];
+ if(action==='remove')state.lots=state.lots.filter(x=>x.title!==arg);
+ if(action==='add'){
+   const movie=arg||current;
+   if(state.lots.length>=24)throw new Error('В колесе уже 24 варианта.');
+   if(contains(state.lots,movie))return;
+   state.lots.unshift({title:full(movie),movie});
+   if(!arg)notice('Добавлено в колесо · '+profiles[profile]);
+ }
+ if(['preview','wheel','spin'].includes(action)){
+   const titles=state.lots.map(x=>x.title);
+   if(titles.length<2)throw new Error('Добавь как минимум два варианта.');
+   const key=JSON.stringify(titles);
+   if(arg&&arg.key!==key)throw new Error('Список изменился. Открой HeAuc заново.');
+   if(action==='preview'){
+     const {image,ticket}=await api('auction',{action:'preview',titles});
+     const img=el('img',null,'preview');
+     img.src='data:image/jpeg;base64,'+image;img.alt='Колесо HeAuc с добавленными вариантами';
+     const go=el('button','Крутить в HeAuc','primary');
+     go.onclick=()=>{$('dialog').close();return send('wheel',{ticket,key});};
+     modal('HeAuc · '+titles.length+' лотов',el('p','Предпросмотр гостевого колеса. При повторном запуске состав сохранится.'),img,go);
+     return;
+   }
+   const local=action==='spin';
+   const result=local?{title:titles[pickIndex(titles.length)]}:await api('auction',{action:'draw',titles,ticket:arg?.ticket});
+   const index=titles.indexOf(result.title);
+   if(index<0)throw new Error('Не удалось определить победителя.');
+   const lot=state.lots[index];
+   await animateWinner(index,titles.length);
+   state=guestState();
+   state.winners.unshift({...lot,time:Date.now(),id:crypto.randomUUID(),local,proof:result.proof});
+   state.winners=state.winners.slice(0,100);
+ }
+ saveGuest(state);
+}
+function lock(action){
+ pending=!!action;operation=action;updateButtons();
+ if(route()==='wheel')drawAuction();
+}
+async function send(action,arg){
  if(pending)return;
- if(hosted && action==='open'){window.open('https://hepega.com/auc','_blank','noopener,noreferrer');return;}
- pending=true;updateButtons();
- if(action==='add')$('add').textContent='Отправка…';
+ if(action==='add')arg=current;
+ lock(action);
  try{
-   if(!loaded && !offline){
+   if(!loaded){
      const data=await api('status');
      hosted=!!data.cloud;
      applyAuction(hosted?guestState():data);
    }
-   if(hosted){drawAuction();await guestAction(action);return;}
-   const result=await api('auction',{action,movie:action==='add'?current:undefined});
+   if(hosted){
+     if(action==='open')return exportLots();
+     await guestAction(action,arg);
+     if(action==='add')notice('Добавлено в колесо · '+profiles[profile]);
+     return;
+   }
+   const result=await api('auction',{action,movie:action==='add'?arg:undefined});
    applyAuction(result);
    if(action==='add')notice('Лот добавлен в Hepega · '+profiles[profile]);
- }catch(e){modal('Не удалось выполнить действие',el('p',e.message),link('Открыть Hepega','https://hepega.com/auc'));}
- finally{pending=false;updateButtons();if(hosted)drawAuction();}
+ }catch(e){
+   const actions=[];
+   if(hosted&&auction.lots.length>=2){
+     const retry=el('button','Крутить в Кадре','primary');
+     retry.onclick=()=>{$('dialog').close();send('spin');};
+     actions.push(retry);
+   }
+   modal('Не удалось выполнить действие',el('p',e.message),...actions);
+ }finally{lock('');}
 }
+function randomizer(){
+ if(pending)return;
+ if(!loaded)return notice('Загружаем список. Попробуй ещё раз через пару секунд.');
+ const max=24-auction.lots.length;
+ if(max<=0)return notice('В колесе уже 24 варианта. Удали один или начни новый список.');
+ const summary=(filters.selected.map(k=>types[k]).join(', ')||'Все категории')+' · '+$('range').textContent;
+ const form=el('form'),line=el('div',null,'quantity'),input=el('input');
+ input.type='number';input.min=1;input.max=max;input.required=true;input.value=Math.min(5,max);
+ input.setAttribute('aria-label','Количество вариантов');
+ line.append(input);
+ for(const count of [1,3,5,10,24].filter(n=>n<=max)){
+   const b=el('button',String(count));b.type='button';b.onclick=()=>input.value=count;line.append(b);
+ }
+ const start=el('button','Добавить в колесо','primary');
+ form.append(el('strong','Сколько вариантов добавить?'),line,start);
+ form.onsubmit=e=>{
+   e.preventDefault();
+   const count=Number(input.value);
+   if(!Number.isInteger(count)||count<1||count>max)return;
+   return fillWheel(count);
+ };
+ modal('Рандомайзер',el('p',summary+'\nПодберём без повторов. Фильтры можно изменить в разделе «Подбор».'),form);
+}
+async function fillWheel(count){
+ if(pending)return;
+ lock('batch');
+ const status=el('p'),stop=el('button','Остановить');
+ let stopped=false,added=0,reason='',attempts=0;
+ const cancel=()=>{stopped=true;};
+ stop.onclick=()=>{cancel();$('dialog').close();};
+ $('dialog').onclose=cancel;
+ modal('Подбираем варианты',status,stop);
+ try{
+   while(added<count&&!stopped){
+     status.textContent='Добавлено в колесо · '+added+' из '+count;
+     const lots=hosted?guestState().lots:auction.lots;
+     if(lots.length>=24)break;
+     let movie;
+     if(!reason&&attempts++<count+4){
+       movie=await askMovie();
+       if(stopped)break;
+       if(movie.error)reason=movie.error;
+       else if(!movie.id||!movie.title||full(movie).length>260||!matches(movie)||contains(lots,movie))continue;
+     }else if(!reason)reason='Каталог вернул повторные варианты.';
+     if(reason){
+       movie=rnd(allowed().filter(x=>!contains(lots,x)));
+       if(!movie)break;
+     }
+     if(hosted)await guestAction('add',movie);
+     else applyAuction(await api('auction',{action:'add',movie}));
+     added++;
+   }
+ }catch(e){reason=e.message;}
+ finally{
+   $('dialog').onclose=null;
+   if($('dialog').open)$('dialog').close();
+   lock('');
+ }
+ if(added)location.hash='#wheel';
+ notice('Добавлено в колесо · '+added+' из '+count+(reason?'. '+reason+(added<count?' Подходящих вариантов больше нет.':' Использована локальная подборка.'):''));
+}
+$('randomize').onclick=$('fillWheel').onclick=randomizer;
 $('add').onclick=()=>send('add');
-$('openWheel').onclick=()=>send('wheel');
+$('spin').onclick=()=>send('spin');
+$('openWheel').onclick=()=>send(hosted?'preview':'wheel');
 $('openAuction').onclick=()=>send('open');
-$('clearLots').onclick=()=>confirmAction('Начать новый список?','Список отправленных фильмов на сайте очистится. Лоты на Hepega останутся без изменений.',()=>send('clear'));
+$('clearLots').onclick=()=>confirmAction('Начать новый список?',hosted?'Все варианты будут убраны из колеса. Победители сохранятся.':'Список отправленных фильмов на сайте очистится. Лоты на Hepega останутся без изменений.',()=>send('clear'));
 function switchProfile(key){
  profile=key;write('profile',profile);menus();
  $('who').textContent=profiles[key];$('avatar').textContent=profiles[key][0];

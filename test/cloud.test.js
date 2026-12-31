@@ -5,7 +5,7 @@ process.env.KADR_CLOUD='1';
 process.env.RENDER_EXTERNAL_HOSTNAME='kadr-test.onrender.com';
 process.env.PORT='10000';
 const {handle}=require('../server');
-const {guestDraw}=require('../hepega');
+const {guestWheel}=require('../hepega');
 
 async function request(url,body,headers={}){
   const host=process.env.RENDER_EXTERNAL_HOSTNAME;
@@ -33,13 +33,21 @@ test('Гостевое колесо принимает проверенного 
   const page={
    url:()=> 'https://hepega.com/auc',setDefaultTimeout(){},goto(){},waitForURL(){},
    locator:()=>({waitFor(){},inputValue:()=>'',fill(){}}),
-   getByText:()=>({waitFor(){}}),evaluate:()=>({title:winner}),
+   getByText:()=>({waitFor(){}}),evaluate:()=>({title:winner}),screenshot:()=>Buffer.from('test'),
    getByRole:(role,{name})=>name==='Удалить'?{count:()=>rows,nth:index=>({waitFor:async()=>assert.ok(index<rows)})}:
-     role==='textbox'?{first:()=>({fill(){},press(){}})}:{click:()=>{if(name==='Лот')rows++;}}
+     role==='textbox'?{first:()=>({fill(){},press(){}})}:{waitFor(){},click:()=>{if(name==='Лот')rows++;}}
   };
   const launch=async()=>({newPage:async()=>page,close:async()=>{closed++;}});
-  assert.equal(await guestDraw(titles,launch),titles[1]);assert.equal(rows,2);assert.equal(closed,1);
-  winner='Посторонний лот';await assert.rejects(guestDraw(titles,launch));assert.equal(closed,2);
+  assert.equal((await guestWheel(titles,'draw',null,launch)).title,titles[1]);assert.equal(rows,2);assert.equal(closed,1);
+  const first=await guestWheel(titles,'preview',null,launch);
+  assert.equal(first.image,Buffer.from('test').toString('base64'));
+  assert.equal(closed,1);
+  await guestWheel(titles,'draw',first.ticket,launch);
+  assert.equal(rows,4);assert.equal(closed,2);
+  await guestWheel(titles,'preview',null,launch);
+  await guestWheel(titles,'draw','different-ticket',launch);
+  assert.equal(rows,8);assert.equal(closed,4);
+  winner='Посторонний лот';await assert.rejects(guestWheel(titles,'draw',null,launch));assert.equal(closed,5);
 });
 test('Подбор различает перенаправление и отказ в доступе, не раскрывая секреты',async t=>{
   const previous=process.env.KP_TOKEN;

@@ -30,6 +30,7 @@
   <section id="pick">
     <div class="filters">
       <div id="kinds" aria-label="Категории"></div>
+      <div class="row filterTools">
       <div class="relative years">
         <button id="yearBtn" class="chip" aria-expanded="false"><i data-icon="calendar"></i><span id="range">Все годы</span><i data-icon="down"></i></button>
         <form id="yearForm" class="popover" hidden>
@@ -37,6 +38,8 @@
           <div class="row"><input type="number" placeholder="От" aria-label="От" id="from" min="1874" max="2050"><input type="number" placeholder="До" aria-label="До" id="to" min="1874" max="2050"></div>
           <div class="row"><button id="resetYears" type="button">Сбросить</button><button class="primary">Применить</button></div>
         </form>
+      </div>
+      <button id="randomize" class="chip dice"><i data-icon="dice"></i>Рандомайзер</button>
       </div>
     </div>
     <article id="hero">
@@ -65,11 +68,23 @@
     <div id="collection" class="grid"></div>
   </section>
   <section id="wheel" hidden>
-    <div class="sectionHead"><h2>Колесо Hepega</h2><span id="connection"></span></div>
-    <p id="explain"></p>
-    <div class="actions"><button id="openWheel" class="primary"><i data-icon="wheel"></i>Открыть колесо</button><button id="openAuction">Аукцион<i data-icon="external"></i></button></div>
-    <div class="sectionHead"><h3>Отправленные лоты</h3><button class="chip" id="clearLots">Новый список</button></div>
-    <div class="grid" id="lots"></div>
+    <div class="sectionHead"><h2>Колесо</h2><button id="fillWheel" class="chip dice"><i data-icon="dice"></i>Рандомайзер</button></div>
+    <div class="stage">
+      <div class="play">
+        <div class="disc"><div id="sectors" aria-hidden="true"></div><span id="hub"></span></div>
+        <div id="connection" role="status"></div>
+        <div class="actions">
+          <button id="spin" class="primary"><i data-icon="wheel"></i>Крутить</button>
+          <button id="openWheel"><i data-icon="external"></i>Открыть HeAuc</button>
+        </div>
+      </div>
+      <div class="queue">
+        <div class="sectionHead"><h3 id="lotsTitle">Варианты</h3><button class="chip" id="clearLots">Новый список</button></div>
+        <div id="lots"></div>
+        <div class="row"><a class="chip button" href="#pick">+ Из подбора</a><button class="chip" id="openAuction"></button></div>
+        <p id="explain"></p>
+      </div>
+    </div>
     <div class="sectionHead"><h3>Победители</h3></div><div id="winners"></div>
   </section>
 </main>

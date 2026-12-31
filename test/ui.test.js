@@ -95,3 +95,49 @@ test('В облачном режиме списки изолированы по 
  run("switchProfile('personal')");
  assert.equal(run('guestState().lots.length'),1);
 });
+test('Рандомайзер учитывает фильтры, пропускает повторы и умеет удалять отдельный вариант',async()=>{
+ const {run,nodes:n}=startUi();
+ await run(`(async()=>{
+   filters.selected=['movie'];filters.from=2000;
+   const a={kind:'movie',year:2010,id:5,title:'Маяк'};
+   const queue=[a,a,{...a,id:9,title:' МАЯК '},{...a,year:1920,id:8},{...a,id:6,title:'Берег'}];
+   askMovie=async()=>queue.shift();
+   await fillWheel(2);render();
+ })()`);
+ assert.equal(run('location.hash'),'#wheel');
+ assert.equal(n.sectors.children.length,2);
+ assert.equal(n.spin.disabled,false);
+ assert.equal(run('auction.lots[0].movie.id'),6);
+ await n.lots.children[0].children[1].onclick();
+ assert.equal(run('auction.lots.length'),1);
+ assert.equal(n.spin.disabled,true);
+});
+test('Локальное колесо сохраняет два розыгрыша и оставляет лоты на месте',async()=>{
+ const {run,nodes:n}=startUi();
+ run("let seq=0; const crypto={getRandomValues:b=>{b[0]=0;}, randomUUID:()=>String(++seq)}");
+ await run('fillWheel(3);');run('render()');
+ await n.spin.onclick();
+ assert.equal(n.dialog.open,true);
+ assert.equal(run('auction.winners[0].title===auction.lots[0].title'),true);
+ n.dialog.close();await n.spin.onclick();
+ assert.equal(run('guestState().winners.length'),2);
+ assert.equal(run('guestState().lots.length'),3);
+});
+test('Предпросмотр HeAuc передаёт все названия и отклоняет устаревшее колесо',async()=>{
+ const {run,nodes:n}=startUi();
+ await run('fillWheel(3)');run("render();let sent;api=async(_,body)=>{sent=body;return {ticket:'example',image:'test'}}");
+ await n.openWheel.onclick();
+ assert.equal(run('sent.action'),'preview');
+ assert.equal(run('sent.titles.length'),3);
+ const go=n.modal.children.at(-1);
+ run("const data=guestState();data.lots.pop();write(guestKey(),data)");
+ await go.onclick();
+ assert.match(n.modal.children[1].textContent,/изменился/);
+ assert.equal(run('sent.action'),'preview');
+});
+test('Выгрузка HeAuc добавляет вес 1 даже к названиям с числами',async()=>{
+ const {run,nodes:n}=startUi();
+ await run("guestAction('add',{id:20,title:'Такси 2'})");
+ await n.openAuction.onclick();
+ assert.equal(decodeURIComponent(n.modal.children[2].href.split(',')[1]),'Такси 2 1');
+});
