@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Кадр — что смотрим?</title>
+  <meta name="theme-color" content="#101012">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="catalog.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a class="brand" href="#pick" aria-label="Кадр, главная"><svg viewBox="0 0 42 38" width="38" height="36" fill="none" aria-hidden="true"><path d="M5 8v22M13 5v28" stroke="currentColor" stroke-width="4.7" stroke-linecap="round"/><path fill="currentColor" d="M19 5a3 3 0 0 1 4.7-2.5l16 13.8a3.6 3.6 0 0 1 0 5.4l-16 13.8A3 3 0 0 1 19 33Z"/></svg>Кадр</a>
+  <nav aria-label="Разделы">
+    <a href="#pick"><i data-icon="shuffle"></i>Подбор</a>
+    <a href="#wheel"><i data-icon="wheel"></i>Колесо<span id="count" hidden></span></a>
+    <a href="#saved"><i data-icon="bookmark"></i>Избранное</a>
+    <a href="#history"><i data-icon="history"></i>История</a>
+  </nav>
+  <div class="relative account">
+    <button id="profile" aria-expanded="false"><span id="avatar"></span><span id="who"></span><i data-icon="down"></i></button>
+    <div id="profiles" class="popover" hidden><small>Профиль Hepega</small>
+      <button data-profile="personal">Я</button><button data-profile="friend">Слава</button>
+    </div>
+  </div>
+</div></header>
+<main class="wrap">
+  <section id="pick">
+    <div class="filters">
+      <div id="kinds" aria-label="Категории"></div>
+      <div class="relative years">
+        <button id="yearBtn" class="chip" aria-expanded="false"><i data-icon="calendar"></i><span id="range">Все годы</span><i data-icon="down"></i></button>
+        <form id="yearForm" class="popover" hidden>
+          <strong>Год выпуска</strong>
+          <div class="row"><input type="number" placeholder="От" aria-label="От" id="from" min="1874" max="2050"><input type="number" placeholder="До" aria-label="До" id="to" min="1874" max="2050"></div>
+          <div class="row"><button id="resetYears" type="button">Сбросить</button><button class="primary">Применить</button></div>
+        </form>
+      </div>
+    </div>
+    <article id="hero">
+      <div id="art"></div>
+      <button class="round" id="bookmark" aria-label="В избранное"><i data-icon="bookmark"></i></button>
+      <div class="content">
+        <div class="meta"><span id="rating"></span><span id="details"></span></div>
+        <h1 id="title"></h1>
+        <div id="facts"></div>
+        <p id="desc"></p>
+        <div class="actions">
+          <button class="primary" id="roll"><i data-icon="shuffle"></i><span>Ещё вариант</span></button>
+          <button id="add"></button>
+          <button id="about" title="О фильме" aria-label="Подробнее"><i data-icon="info"></i></button>
+        </div>
+      </div>
+    </article>
+    <div id="status" role="status" hidden></div>
+    <section class="shelf">
+      <div class="sectionHead"><h2>Ещё варианты</h2><div class="row"><button id="back" class="round" aria-label="Назад"><i data-icon="left"></i></button><button id="next" class="round" aria-label="Вперёд"><i data-icon="right"></i></button></div></div>
+      <div id="recommend" class="grid"></div>
+    </section>
+  </section>
+  <section id="library" hidden>
+    <div class="sectionHead"><h2 id="libraryTitle"></h2><button id="clear" class="chip"><i data-icon="trash"></i>Очистить</button></div>
+    <div id="collection" class="grid"></div>
+  </section>
+  <section id="wheel" hidden>
+    <div class="sectionHead"><h2>Колесо Hepega</h2><span id="connection"></span></div>
+    <p id="explain"></p>
+    <div class="actions"><button id="openWheel" class="primary"><i data-icon="wheel"></i>Открыть колесо</button><button id="openAuction">Аукцион<i data-icon="external"></i></button></div>
+    <div class="sectionHead"><h3>Отправленные лоты</h3><button class="chip" id="clearLots">Новый список</button></div>
+    <div class="grid" id="lots"></div>
+    <div class="sectionHead"><h3>Победители</h3></div><div id="winners"></div>
+  </section>
+</main>
+<dialog id="dialog"><button class="round" aria-label="Закрыть" id="close"><i data-icon="x"></i></button><div id="modal"></div></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

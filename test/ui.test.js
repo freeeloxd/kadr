@@ -1,0 +1,97 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const source=file=>fs.readFileSync(path.join(__dirname,'../web',file),'utf8');
+
+function startUi(){
+  const nodes={};
+  class Element {
+    constructor(tag){this.tagName=tag;this.children=[];this.style={};this.dataset={};this.classList={add(){},toggle(){}};this.value='';}
+    append(...items){this.children.push(...items);}
+    replaceChildren(...items){this.children=items;}
+    setAttribute(name,value){this[name]=String(value);}
+    insertAdjacentHTML(){}
+    querySelector(){return this.span??=new Element('span');}
+    querySelectorAll(tag){return this.children.filter(n=>n.tagName===tag);}
+    setCustomValidity(value){this.err=value;}
+    reportValidity(){}
+    showModal(){this.open=true;}
+    close(){this.open=false;}
+  }
+  for(const [,tag,id] of source('index.html').matchAll(/<(\w+) [^>]*?id="([^"]+)"/g))nodes[id]=new Element(tag);
+  for(const key of ['personal','friend']){
+    const b=new Element('button');b.dataset.profile=key;nodes.profiles.append(b);
+  }
+  const memory=new Map();
+  const context=vm.createContext({
+    document:{getElementById:id=>nodes[id],createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener(){}},
+    window:{addEventListener(){},scrollTo(){}},location:{protocol:'file:',hash:''},innerWidth:1280,
+    setTimeout(){},clearTimeout(){},setInterval(){},
+    localStorage:{getItem:key=>memory.get(key)||null,setItem:(key,v)=>memory.set(key,v)}
+  });
+  const run=script=>vm.runInContext(script,context);
+  run(source('catalog.js'));run(source('app.js'));
+  return {nodes,run,memory};
+}
+
+test('Старт, выбор нескольких категорий, диапазон и повторный подбор без сети',async()=>{
+ const {nodes:n,run}=startUi();
+ assert.equal(n.title.textContent,'Бегущий по лезвию 2049');
+ assert.equal(n.recommend.children.length,5);
+ n.kinds.children[3].onclick();
+ assert.equal(run('current.kind'),'anime');
+ n.kinds.children[2].onclick();
+ assert.equal(run('filters.selected.length'),2);
+ n.from.value='2018';n.to.value='2001';n.yearForm.onsubmit({preventDefault(){}});
+ assert.ok(n.to.err);
+ n.from.value='2001';n.to.value='2008';n.yearForm.oninput();n.yearForm.onsubmit({preventDefault(){}});
+ const first=run('current.id');
+ await n.roll.onclick();
+ assert.notEqual(run('current.id'),first);
+ assert.equal(run('matches(current)'),true);
+ assert.equal(n.roll.disabled,false);
+ assert.equal(n.status.hidden,false);
+});
+test('Избранное, история с истечением срока и выбор отдельного профиля',()=>{
+ const {nodes:n,run,memory}=startUi();
+ n.bookmark.onclick();assert.equal(n.bookmark['aria-pressed'],'true');
+ n.recommend.children[0].onclick();
+ assert.equal(run('historyItems.length'),1);
+ run('historyItems[0].time=0;expire()');assert.equal(run('historyItems.length'),0);
+ assert.equal(run('saved.length'),1);
+ n.profiles.children[1].onclick();
+ assert.equal(JSON.parse(memory.get('kadr.profile')),'friend');
+ assert.equal(n.who.textContent,'Слава');
+});
+test('Отображение нового победителя после синхронизации',()=>{
+ const {nodes:n,run}=startUi();
+ run('applyAuction({lots:[],winners:[]}); applyAuction({lots:[],winners:[{id:"1", title:"Пример (2001)"}]})');
+ assert.equal(n.dialog.open,true);
+ assert.match(n.modal.children[0].textContent,/Пример/);
+});
+test('Смена года во время запроса отбрасывает запоздалый результат',async()=>{
+ const {run}=startUi();
+ await run(`(async()=>{
+   let respond;
+   askMovie=()=>new Promise(resolve=>{respond=resolve;});
+   const first=roll();
+   filters.from=1992;filters.to=1992;
+   changeFilters();
+   askMovie=async()=>({...catalog[0],title:'Ответ 1992',year:1992,id:123});
+   respond(catalog[3]);
+   await first;
+ })()`);
+ assert.equal(run('current.title'),'Ответ 1992');
+ assert.equal(run('historyItems.length'),1);
+});
+test('В облачном режиме списки изолированы по профилям в браузере',async()=>{
+ const {run}=startUi();
+ await run("hosted=true;guestAction('add')");
+ assert.equal(run('guestState().lots.length'),1);
+ run("switchProfile('friend')");
+ assert.equal(run('guestState().lots.length'),0);
+ run("switchProfile('personal')");
+ assert.equal(run('guestState().lots.length'),1);
+});

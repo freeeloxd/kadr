@@ -1,0 +1,180 @@
+const path = require('node:path');
+require('dotenv').config({path:path.join(__dirname,'.env'),quiet:true});
+const http = require('node:http');
+const { execFile } = require('node:child_process');
+const https = require('node:https');
+const os = require('node:os');
+const fs = require('node:fs/promises');
+const {Auction,guestDraw} = require('./hepega');
+const {normalize,kinomigLinks,findWinnerWatchOptions} = require('./watch');
+const {chromium} = require('playwright');
+
+const cloud=process.env.KADR_CLOUD==='1'||process.env.RENDER==='true';
+const port=Number(cloud?process.env.PORT||10000:process.env.WEB_PORT||4173);
+const origin=cloud && process.env.RENDER_EXTERNAL_HOSTNAME?'https://'+process.env.RENDER_EXTERNAL_HOSTNAME:'http://127.0.0.1:'+port;
+const assets={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
+const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',jpg:'image/jpeg'};
+const profiles = cloud ? {personal:null,friend:null} : {personal:new Auction('personal'),friend:new Auction('friend')};
+let drawing=false;
+const budgets=new Map();
+function allow(req,route) {
+  const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket?.remoteAddress||'unknown';
+  const minute=Math.floor(Date.now()/60000);
+  const key=ip+'|'+route;
+  const limit=route==='/api/auction'?4:25;
+  if(budgets.size>=5000) for(const [k,b] of budgets) if(b.minute!==minute)budgets.delete(k);
+  if(!budgets.has(key) && budgets.size>=5000)return false;
+  if(budgets.get(key)?.minute!==minute)budgets.set(key,{minute,used:0});
+  return ++budgets.get(key).used<=limit;
+}
+const categories={movie:['movie'],series:['tv-series'],anime:['anime'],cartoon:['cartoon','animated-series']};
+const ttl=Number(process.env.CARD_TTL_HOURS||5);
+const region=process.env.WATCH_REGION || 'RU';
+const validYear=y=>Number.isInteger(y) && y>=1874 && y<=2050;
+const safeImage=value=>typeof value==='string' && /^https:\/\//.test(value) ? value : '';
+function movieQuery({kind,from,to}) {
+  if (!Object.hasOwn(categories,kind) || (from && !validYear(from)) || (to && !validYear(to)) ||
+      (from && to && from>to)) throw new Error('Проверь фильтры.');
+  const url = new URL(process.env.KP_API_URL || 'https://api.kinopoisk.dev/v1.4/movie/random');
+  const p=url.searchParams;
+  for (const type of categories[kind]) p.append('type',type);
+  p.set('rating.kp','6-10');
+  p.set('votes.kp','5000-10000000');
+  for(const field of ['name','description','poster.url']) p.append('notNullFields',field);
+  if(from||to) p.set('year',from===to?String(from):[from||1874,to||2050].join('-'));
+  return url;
+}
+
+function readMovie(url) {
+  const localAddress=(os.networkInterfaces().en0||[]).find(a=>a.family==='IPv4'&&!a.internal)?.address;
+  return new Promise((resolve,reject)=>{
+    const req=https.get(url,{localAddress,headers:{'X-API-KEY':process.env.KP_TOKEN},signal:AbortSignal.timeout(8500)},res=>{
+      if(res.statusCode!==200){res.resume();reject(new Error('Кинопоиск HTTP '+res.statusCode));return;}
+      let data='';
+      res.setEncoding('utf8');
+      res.on('data',chunk=>{data+=chunk; if(data.length>5000000)req.destroy(new Error('Слишком большой ответ'));});
+      res.on('error',reject);
+      res.on('end',()=>{try{resolve(JSON.parse(data));}catch(e){reject(e);}});
+    });
+    req.on('error',reject);
+  });
+}
+
+async function pick(params) {
+  if(!process.env.KP_TOKEN) throw new Error('Нет ключа');
+  const x=await readMovie(movieQuery(params));
+  if(!x.name || !x.id) throw new Error('Нет вариантов');
+  const names=list=>[...new Set((list||[]).map(v=>v.name).filter(Boolean))].join(', ');
+  return {id:x.id,title:x.name,year:x.year,kind:params.kind,rating:x.rating?.kp?.toFixed(1),
+    genres:names(x.genres?.slice(0,3)),countries:names(x.countries),desc:(x.description||'').slice(0,1600),
+    duration:x.movieLength?x.movieLength+' мин':x.seriesLength?x.seriesLength+' мин / серия':'',
+    image:safeImage(x.poster?.url||x.poster?.previewUrl),backdrop:safeImage(x.backdrop?.url)};
+}
+
+const watchCache=new Map();
+async function findLink(title) {
+  const known=region==='RU' && kinomigLinks.get(normalize(title));
+  if(known) return {label:'Открыть на Киномиге',url:known};
+  if(watchCache.has(title)) return watchCache.get(title);
+  const browser=!cloud && region==='RU' ? await chromium.launch({timeout:4000}).catch(()=>null) : null;
+  try {
+    const result=await findWinnerWatchOptions(title,region,browser);
+    const m=/^\[(.+)\]\((https:\/\/[^\s]+)\)/.exec(result);
+    if(!m) return {message:result};
+    const link={label:m[1],url:m[2]};
+    if(watchCache.size>=100)watchCache.clear();
+    watchCache.set(title,link);
+    return link;
+  } finally { await browser?.close().catch(()=>{}); }
+}
+
+async function handle(req,res) {
+  const json=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(obj));};
+  if(req.url==='/healthz' && ['GET','HEAD'].includes(req.method))return json(200,{ok:true});
+  const hosts=cloud?[new URL(origin).host]:['127.0.0.1:'+port,'localhost:'+port];
+  const expected=cloud?origin:'http://'+req.headers.host;
+  if (!hosts.includes(req.headers.host) || (req.headers.origin && req.headers.origin!==expected) ||
+    (req.headers['sec-fetch-site']==='cross-site' && req.method==='POST'))return json(403,{error:'Доступ запрещён.'});
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'");
+  res.setHeader('Referrer-Policy','same-origin');
+  const url=new URL(req.url,origin);
+  const route=url.pathname;
+  if(req.method==='GET' && Object.hasOwn(assets,route)){
+    const name=assets[route];
+    const bytes=await fs.readFile(path.join(__dirname,'web',name));
+    res.writeHead(200,{'Content-Type':mime[name.split('.').pop()],'Cache-Control':name.endsWith('.jpg')?'private, max-age=3600':'no-cache'});
+    return res.end(bytes);
+  }
+  const profile=url.searchParams.get('profile')||'personal';
+  if(!Object.hasOwn(profiles,profile))return json(400,{error:'Неизвестный профиль'});
+  const auction=profiles[profile];
+  if(req.method==='GET' && route==='/api/status') return json(200,cloud?{cloud:true,ttl}:{...auction.status(),ttl});
+  if(req.method!=='POST' || req.headers['content-type']!=='application/json' || !req.headers.origin) return json(404,{error:'Нет такой страницы'});
+  let body='';
+  req.setEncoding('utf8');
+  for await (const chunk of req){body+=chunk;if(body.length>12000)return json(413,{error:'Слишком большой запрос'});}
+  let input;
+  try {input=JSON.parse(body);}catch{return json(400,{error:'Неверный запрос'});}
+  if(cloud && ['/api/pick','/api/watch','/api/auction'].includes(route) && !allow(req,route))
+    return json(429,{error:'Слишком много запросов. Повтори через минуту.'});
+  if(cloud && route==='/api/auction'){
+    const titles=input?.titles;
+    if(input?.action!=='draw'||!Array.isArray(titles)||titles.length<2||titles.length>24||
+        titles.some(t=>typeof t!=='string'||!t.trim()||t.length>260||/[\r\n]/.test(t))||new Set(titles).size!==titles.length)
+      return json(400,{error:'Выбери от 2 до 24 разных фильмов.'});
+    if(drawing)return json(409,{error:'Идёт другой розыгрыш. Повтори через минуту.'});
+    drawing=true;
+    try {return json(200,{title:await guestDraw(titles)});}
+    catch(e){console.warn('Hepega:',e.name);return json(502,{error:'Hepega не подтвердила результат. Попробуй ещё раз или открой аукцион вручную.'});}
+    finally {drawing=false;}
+  }
+  if(route==='/api/pick'){
+    try{return json(200,await pick(input));}catch{return json(503,{error:'Кинопоиск не ответил или ничего не найдено.'});}
+  }
+  if(route==='/api/watch' && typeof input?.title==='string' && input.title.length<=300){
+    return json(200,await findLink(input.title));
+  }
+  if(route==='/api/auction' && ['open','wheel','add','clear'].includes(input?.action)){
+    const {action,movie}=input;
+    if(action==='add' && (!Number.isSafeInteger(movie?.id) || typeof movie.title!=='string' || !movie.title.trim() ||
+        movie.title.length>250 || (movie.year && !validYear(movie.year))))return json(400,{error:'Некорректный лот'});
+    try {
+      await auction.run(action,movie);
+      return json(200,auction.status());
+    } catch(err){
+      const message=/^[А-ЯЁ]/.test(err.message) ? err.message : 'Проверь окно Hepega и подключение к интернету. Действие не подтверждено.';
+      return json(502,{error:message});
+    }
+  }
+  return json(404,{error:'Не найдено'});
+}
+
+if(require.main===module){
+  const openSite=()=>{
+    console.log('Кадр доступен по адресу '+origin);
+    if(process.argv.includes('--open') && process.platform==='darwin'){
+      execFile('/usr/bin/open',[origin],err=>{if(err)console.error('Открой адрес вручную в браузере.');});
+    }
+  };
+  const server=http.createServer((req,res)=>handle(req,res).catch(()=>{res.writeHead(500);res.end();}));
+  server.on('error',async err=>{
+    if(err.code==='EADDRINUSE' && process.argv.includes('--open')){
+      try{
+        const response=await fetch(origin,{signal:AbortSignal.timeout(2000),redirect:'error'});
+        if(response.ok && (await response.text()).includes('<title>Кадр — что смотрим?</title>'))return openSite();
+      }catch{}
+    }
+    console.error(err.code==='EADDRINUSE'? 'Порт занят. Проверь '+origin+' или измени WEB_PORT в .env.' : 'Ошибка запуска сайта: '+err.code);
+    process.exitCode=1;
+  });
+  server.listen(port,cloud?'0.0.0.0':'127.0.0.1',openSite);
+  for(const signal of ['SIGINT','SIGTERM']){
+    process.once(signal,async()=>{
+      server.close();
+      await Promise.allSettled(Object.values(profiles).map(p=>p?.context?.close()));
+      process.exit(0);
+    });
+  }
+}
+module.exports={handle,movieQuery};
