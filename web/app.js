@@ -56,7 +56,7 @@ const startHelp='Для связи с Hepega запусти сайт через 
 async function api(name,body){
  if(offline)throw new Error(startHelp);
  const r=await fetch('/api/'+name+'?profile='+profile,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
- if(!r.headers.get('content-type')?.includes('application/json'))throw new Error(startHelp);
+ if(!r.headers.get('content-type')?.includes('application/json'))throw new Error('Сервер не ответил. Повтори попытку чуть позже.');
  const result=await r.json();
  if(!r.ok)throw new Error(result.error||'Сервис недоступен');
  return result;
@@ -290,7 +290,8 @@ async function animateWinner(index,count){
 function drawAuction(){
  const n=auction.lots.length;
  paintDisc();
- const waiting={preview:'Добавляем варианты в HeAuc…',wheel:'HeAuc проводит розыгрыш…',spin:'Крутим колесо…',batch:'Подбираем варианты…',add:'Добавляем вариант…'};
+ const waiting={preview:'Загружаем список в HeAuc. Это может занять около минуты…',wheel:'Ждём результат HeAuc…',spin:'Крутим колесо…',batch:'Подбираем варианты…',add:'Добавляем вариант…'};
+ $('connection').classList.toggle('waiting',operation==='preview'||operation==='wheel');
  $('connection').textContent=waiting[operation]||(!loaded?'Загружаем список…':n<2?(n?'Добавь ещё один вариант':'Добавь хотя бы два варианта'):'Равные шансы · '+(100/n).toLocaleString('ru-RU',{maximumFractionDigits:2})+'% у каждого');
  $('explain').textContent=hosted?'«Крутить» запускает розыгрыш здесь. «Открыть HeAuc» передаст названия в гостевое колесо Hepega. Список «'+profiles[profile]+'» хранится в этом браузере.':'Лоты отправляются в окно Hepega профиля «'+profiles[profile]+'». Запусти розыгрыш в этом окне.';
  $('openWheel').hidden=offline;
@@ -303,7 +304,7 @@ function drawAuction(){
    dot.style.background=color(i,n);
    art.append(cover(movie));
    b.append(dot,art,el('span',(n>14?(i+1)+'. ':'')+title));
-   b.onclick=()=>info(movie);row.append(b);
+   b.disabled=pending;b.onclick=()=>info(movie);row.append(b);
    if(hosted){
      const remove=el('button',null,'round');remove.innerHTML=icon('x');
      remove.setAttribute('aria-label','Убрать '+title);remove.disabled=pending;
@@ -316,7 +317,7 @@ function drawAuction(){
  for(const item of auction.winners){
    const b=el('button',null,'winner');
    b.innerHTML=icon('trophy');b.append(el('span',item.title),el('small',(item.local?'Кадр':'HeAuc')+' · '+new Date(item.time).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})));
-   b.onclick=()=>info(item.movie,item);$('winners').append(b);
+   b.disabled=pending;b.onclick=()=>info(item.movie,item);$('winners').append(b);
  }
 }
 function applyAuction(data){
@@ -350,10 +351,20 @@ function saveGuest(state){
 function exportLots(){
  const file=el('a','Скачать kadr.txt','button primary');
  const lines=auction.lots.map(x=>x.title.replace(/\s+/g,' ').trim()+' 1');
- file.href='data:text/plain;charset=utf-8,'+encodeURIComponent(lines.join('\n'));
+ const list=el('textarea',null,'exportText');
+ list.value=lines.join('\n');list.readOnly=true;
+ list.setAttribute('aria-label','Лоты для файла kadr.txt');
+ list.onclick=()=>list.select();
+ const copy=el('button','Копировать список');
+ copy.onclick=async()=>{
+   try{await navigator.clipboard.writeText(list.value);copy.textContent='Скопировано';}
+   catch{list.select();copy.textContent='Скопируй выделенный текст';}
+ };
+ file.href=URL.createObjectURL(new Blob([list.value],{type:'text/plain;charset=utf-8'}));
+ $('dialog').onclose=()=>{URL.revokeObjectURL(file.href);$('dialog').onclose=null;};
  file.download='kadr.txt';
- modal('Лоты для своей вкладки HeAuc',el('p','Скачай список. На сайте Hepega выбери «Архив» → «Список лотов в .txt» → «Загрузить» и выбери kadr.txt. Затем перейди в «Колесо».'),
-   file,link('Перейти на Hepega','https://hepega.com/auc'));
+ modal('Лоты для своей вкладки HeAuc',el('p','Скачай файл или сохрани текст в kadr.txt. В Hepega выбери «Архив» → «Список лотов в .txt» → «Загрузить». Выбери файл и перейди в «Колесо».'),
+   list,file,copy,link('Перейти на Hepega','https://hepega.com/auc','link'));
 }
 async function guestAction(action,arg){
  let state=guestState();
@@ -377,7 +388,7 @@ async function guestAction(action,arg){
      img.src='data:image/jpeg;base64,'+image;img.alt='Колесо HeAuc с добавленными вариантами';
      const go=el('button','Крутить в HeAuc','primary');
      go.onclick=()=>{$('dialog').close();return send('wheel',{ticket,key});};
-     modal('HeAuc · '+titles.length+' лотов',el('p','Предпросмотр гостевого колеса. При повторном запуске состав сохранится.'),img,go);
+     modal('Колесо HeAuc',el('p','Лотов в гостевом колесе — '+titles.length+'. Ниже показан снимок перед розыгрышем.'),go,img);
      return;
    }
    const local=action==='spin';

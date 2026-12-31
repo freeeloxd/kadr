@@ -34,6 +34,26 @@ async function submitLot(page,title){
   });
 }
 
+async function loadGuestLots(page,titles){
+  if(titles.length<3){
+    for(const title of titles)await submitLot(page,title);
+    return;
+  }
+  if(new URL(page.url()).origin!=='https://hepega.com')throw new Error('Проверь адрес Hepega.');
+  const rows=page.getByRole('button',{name:'Удалить',exact:true});
+  if(await rows.count())throw new Error('Гостевой аукцион уже содержит лоты.');
+  await page.getByRole('button',{name:'Архив',exact:true}).click();
+  const [chooser]=await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('button',{name:'Загрузить',exact:true}).click()
+  ]);
+  const buffer=Buffer.from(titles.map(t=>t+' 1').join('\n'));
+  await chooser.setFiles({name:'kadr.txt',mimeType:'text/plain',buffer});
+  await rows.nth(titles.length-1).waitFor({state:'attached',timeout:45000});
+  if(await rows.count()!==titles.length)throw new Error('Число лотов не совпало.');
+  await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+}
+
 // One idle preview at most on the small Render instance. Requests are serialized
 // by the HTTP handler. Never reuse a guest for a different list or visitor.
 let preview;
@@ -58,7 +78,7 @@ async function guestWheel(titles, action, ticket, launch=()=>chromium.launch({he
       await page.goto(HOME,{waitUntil:'domcontentloaded',timeout:25000});
       await page.locator('#lot-name').waitFor();
       stage='lots';
-      for (const title of titles) await submitLot(page,title);
+      await loadGuestLots(page,titles);
       stage='wheel';
       await page.getByRole('link',{name:'Колесо',exact:true}).click();
       await page.waitForURL(HOME+'/wheel',{waitUntil:'commit'});

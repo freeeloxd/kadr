@@ -28,7 +28,7 @@ function startUi(){
   const context=vm.createContext({
     document:{getElementById:id=>nodes[id],createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener(){}},
     window:{addEventListener(){},scrollTo(){}},location:{protocol:'file:',hash:''},innerWidth:1280,
-    setTimeout(){},clearTimeout(){},setInterval(){},
+    setTimeout(){},clearTimeout(){},setInterval(){},URL,Blob,
     localStorage:{getItem:key=>memory.get(key)||null,setItem:(key,v)=>memory.set(key,v)}
   });
   const run=script=>vm.runInContext(script,context);
@@ -129,7 +129,7 @@ test('Предпросмотр HeAuc передаёт все названия и
  await n.openWheel.onclick();
  assert.equal(run('sent.action'),'preview');
  assert.equal(run('sent.titles.length'),3);
- const go=n.modal.children.at(-1);
+ const go=n.modal.children.find(x=>x.textContent==="Крутить в HeAuc");
  run("const data=guestState();data.lots.pop();write(guestKey(),data)");
  await go.onclick();
  assert.match(n.modal.children[1].textContent,/изменился/);
@@ -139,5 +139,6 @@ test('Выгрузка HeAuc добавляет вес 1 даже к назва�
  const {run,nodes:n}=startUi();
  await run("guestAction('add',{id:20,title:'Такси 2'})");
  await n.openAuction.onclick();
- assert.equal(decodeURIComponent(n.modal.children[2].href.split(',')[1]),'Такси 2 1');
+ assert.equal(n.modal.children[2].value,'Такси 2 1');
+ assert.equal(n.modal.children[3].download,'kadr.txt');n.dialog.onclose();
 });

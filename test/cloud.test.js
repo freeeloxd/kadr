@@ -67,3 +67,23 @@ test('Подбор различает перенаправление и отка
     assert.doesNotMatch(r.body,/test-only-placeholder/);
   }
 });
+test('Список из 24 лотов передаётся одним файлом с точными названиями и весами',async()=>{
+ const titles=Array.from({length:24},(_,i)=>'Фильм '+(i+1)+' (2025)');
+ let rows=0,uploaded,closed=0;
+ const page={
+   url:()=> 'https://hepega.com/auc',setDefaultTimeout(){},goto(){},waitForURL(){},
+   locator:()=>({waitFor(){}}),evaluate:()=>({title:titles[23]}),
+   waitForEvent(name){
+     assert.equal(name,'filechooser');
+     return {setFiles(file){uploaded=file;rows=file.buffer.toString().split('\n').length;}};
+   },
+   getByText:()=>({waitFor(){}}),
+   getByRole:(role,{name})=>name==='Удалить'?{count:()=>rows,nth:index=>({waitFor:()=>assert.equal(index,rows-1)})}:
+     role==='textbox'?{first:()=>({fill(){},press(){}})}:{click(){assert.notEqual(name,'Лот');}}
+ };
+ const result=await guestWheel(titles,'draw',null,async()=>({newPage:async()=>page,close:async()=>{closed++;}}));
+ assert.equal(result.title,titles[23]);
+ assert.equal(uploaded.name,'kadr.txt');
+ assert.equal(uploaded.buffer.toString(),titles.map(t=>t+' 1').join('\n'));
+ assert.equal(closed,1);
+});
