@@ -1,0 +1,12 @@
+.env
+node_modules/
+pointauc-pending.json
+pointauc-pending.json.tmp
+
+.web-data/
+.env.*
+!.env.example
+channels.json
+generated_images/
+.DS_Store
+*.log
