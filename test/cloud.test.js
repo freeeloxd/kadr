@@ -41,3 +41,21 @@ test('Гостевое колесо принимает проверенного 
   assert.equal(await guestDraw(titles,launch),titles[1]);assert.equal(rows,2);assert.equal(closed,1);
   winner='Посторонний лот';await assert.rejects(guestDraw(titles,launch));assert.equal(closed,2);
 });
+test('Подбор различает перенаправление и отказ в доступе, не раскрывая секреты',async t=>{
+  const previous=process.env.KP_TOKEN;
+  process.env.KP_TOKEN='test-only-placeholder';
+  t.after(()=>{if(previous===undefined)delete process.env.KP_TOKEN;else process.env.KP_TOKEN=previous;});
+  let statusCode;
+  t.mock.method(require('node:https'),'get',(url,opts,reply)=>{
+    assert.equal(opts.headers['X-API-KEY'],'test-only-placeholder');
+    reply({statusCode,resume(){},headers:{location:'https://example.org/test-only-placeholder'}});
+    return new (require('node:events').EventEmitter)();
+  });
+  for(const [code,reason] of [[301,/перенаправляет/],[401,/ключ/],[403,/доступе/],[429,/лимит/]]){
+    statusCode=code;
+    const r=await request('/api/pick',{kind:'movie'});
+    assert.equal(r.status,503);
+    assert.match(r.body,reason);
+    assert.doesNotMatch(r.body,/test-only-placeholder/);
+  }
+});

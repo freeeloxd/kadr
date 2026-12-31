@@ -131,7 +131,8 @@ function select(m){
 }
 function askMovie(){
  const kind=rnd(filters.selected.length?filters.selected:Object.keys(types));
- return api('pick',{kind,from:filters.from,to:filters.to}).then(m=>catalog.find(c=>m.id===c.id)?{...m,art:catalog.find(c=>m.id===c.id).art}:m).catch(()=>null);
+ return api('pick',{kind,from:filters.from,to:filters.to}).then(m=>catalog.find(c=>m.id===c.id)?{...m,art:catalog.find(c=>m.id===c.id).art}:m)
+   .catch(err=>({error:offline?'Открыта офлайн-версия.':err instanceof TypeError?'Нет связи с сервером.':err.message}));
 }
 async function roll(){
  if(busy)return;
@@ -143,12 +144,13 @@ async function roll(){
    if(id!==generation)return;
    if(m?.id===current.id)m=await askMovie();
    if(id!==generation)return;
-   if(m && m.id!==current.id && matches(m)){
+   if(m && !m.error && m.id!==current.id && matches(m)){
      select(m);prefetch=askMovie();
    }else{
      const options=allowed().filter(x=>x.id!==current.id);
      if(options.length)select(rnd(options));
-     $('status').textContent=options.length?'Кинопоиск не вернул новый вариант. Показываем локальную подборку.':'По этим фильтрам новых вариантов нет. Расширь диапазон лет или измени категории.';
+     const reason=m?.error||'Кинопоиск не вернул новый вариант.';
+     $('status').textContent=reason+(options.length?' Показываем локальную подборку.':' В локальной подборке других вариантов по этим фильтрам нет.');
      $('status').hidden=false;
    }
  }finally{

@@ -49,7 +49,11 @@ function readMovie(url) {
   const localAddress=(os.networkInterfaces().en0||[]).find(a=>a.family==='IPv4'&&!a.internal)?.address;
   return new Promise((resolve,reject)=>{
     const req=https.get(url,{localAddress,headers:{'X-API-KEY':process.env.KP_TOKEN},signal:AbortSignal.timeout(8500)},res=>{
-      if(res.statusCode!==200){res.resume();reject(new Error('Кинопоиск HTTP '+res.statusCode));return;}
+      if(res.statusCode!==200){
+        res.resume();
+        reject(Object.assign(new Error('Ошибка каталога'),{upstreamStatus:res.statusCode}));
+        return;
+      }
       let data='';
       res.setEncoding('utf8');
       res.on('data',chunk=>{data+=chunk; if(data.length>5000000)req.destroy(new Error('Слишком большой ответ'));});
@@ -130,7 +134,20 @@ async function handle(req,res) {
     finally {drawing=false;}
   }
   if(route==='/api/pick'){
-    try{return json(200,await pick(input));}catch{return json(503,{error:'Кинопоиск не ответил или ничего не найдено.'});}
+    try{return json(200,await pick(input));}catch(err){
+      // Only expose known categories. Upstream errors can include credentials.
+      const code=err.upstreamStatus;
+      const messages={
+        400:'Каталог отклонил параметры поиска.',
+        401:'Каталог не принял ключ API.',
+        403:'Каталог отказал серверу в доступе.',
+        404:'Каталог не нашёл результат или страница API недоступна.',
+        429:'Достигнут лимит запросов к каталогу.'
+      };
+      const error=code>=300 && code<400?'Каталог перенаправляет на другой адрес.':
+        messages[code] || 'Каталог не ответил или ничего не найдено.';
+      return json(503,{error});
+    }
   }
   if(route==='/api/watch' && typeof input?.title==='string' && input.title.length<=300){
     return json(200,await findLink(input.title));
