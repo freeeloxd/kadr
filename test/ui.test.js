@@ -156,3 +156,42 @@ test('История показывает победителя, а не случ
  n.winners.children[0].children[1].onclick();
  assert.equal(n.modal.children[0].textContent,'Пример (2025)');
 });
+
+async function transferUi(){
+ const ui=startUi();
+ await ui.nodes.add.onclick();
+ ui.run('select(catalog[1])');
+ await ui.nodes.add.onclick();
+ ui.run(`
+   heSession={connected:true,available:true};
+   location.hash='#wheel';render();
+   let done, destination, openArgs;
+   const tab={document:{body:{style:{}}},location:{replace(url){destination=url}},close(){this.closed=true}};
+   window.open=(...args)=>{openArgs=args;return tab};
+   api=()=>new Promise(resolve=>{done=resolve});
+ `);
+ return ui;
+}
+test('Колесо открывается в новой вкладке, список сохраняется',async()=>{
+ const {nodes:n,run}=await transferUi();
+ const transfer=n.apiWheel.onclick();
+ assert.deepEqual(Array.from(run('openArgs')),['about:blank','_blank']);
+ assert.equal(run('tab.opener'),null);
+ assert.equal(run('destination'),undefined);
+ run('done({ok:true})');
+ await transfer;
+ assert.equal(run('destination'),'https://hepega.com/auc/wheel');
+ assert.equal(run('location.hash'),'#wheel');
+ assert.equal(n.lots.children.length,2);
+});
+test('При блокировке вкладки доступна прямая ссылка, при ошибке пустая вкладка закрывается',async()=>{
+ const {nodes:n,run}=await transferUi();
+ run('api=async()=>({ok:false})');
+ await n.apiWheel.onclick();
+ assert.equal(run('tab.closed'),true);
+ run('window.open=()=>null;api=async()=>({ok:true})');
+ await n.apiWheel.onclick();
+ const link=n.connection.children.at(-1);
+ assert.equal(link.href,'https://hepega.com/auc/wheel');
+ assert.equal(link.target,'_blank');
+});

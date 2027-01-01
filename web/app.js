@@ -327,22 +327,50 @@ async function connectStatus(){
    if(route()==='history')loadWinners(true);
  }catch{$('connection').textContent='Не удалось проверить подключение HeAuc.';}
 }
+function openWheelTab(){
+ // Open during the click, before the network request consumes user activation.
+ let wheelTab;
+ try{
+   wheelTab=window.open('about:blank','_blank');
+   if(!wheelTab)return null;
+   wheelTab.opener=null;
+   const doc=wheelTab.document;
+   doc.title='Перенос в HeAuc';
+   doc.body.style.cssText='margin:0;min-height:100vh;display:grid;place-items:center;background:#101012;color:#fff;font:500 18px system-ui';
+   doc.body.textContent='🐷  Передаём фильмы в HeAuc…';
+   return wheelTab;
+ }catch{
+   wheelTab?.close();
+   return null;
+ }
+}
 async function transferLots(acceptExtras=false){
  if(pending||!heSession.connected||auction.lots.length<2)return;
  const titles=auction.lots.map(x=>x.title);
+ const wheelTab=openWheelTab();
  pending=true;updateButtons();drawAuction();
  $('connection').textContent='Проверяем список HeAuc…';
  try{
    const result=await api('heauc/lots',{titles,acceptExtras});
    if(result.extras){
+     wheelTab?.close();
      $('connection').textContent='В HeAuc есть другие лоты.';
      confirmAction('В HeAuc уже есть лоты','Других лотов в аукционе — '+result.extras+'. Они тоже будут участвовать. Добавить недостающие фильмы?',()=>transferLots(true));
      return;
    }
    if(!result.ok)throw new Error('HeAuc не подтвердил перенос.');
-   $('connection').textContent='Список передан. Переходим в HeAuc…';
-   location.assign('https://hepega.com/auc/wheel');
+   const url='https://hepega.com/auc/wheel';
+   if(wheelTab&&!wheelTab.closed){
+     try{
+       wheelTab.location.replace(url);
+       $('connection').textContent='Список передан. Колесо открыто в новой вкладке.';
+       return;
+     }catch{wheelTab.close();}
+   }
+   $('connection').textContent='Список передан. ';
+   $('connection').append(link('Открыть колесо в HeAuc',url,'link'));
  }catch(e){
+   wheelTab?.close();
    if(e.status===401){heSession.connected=false;remoteWins=[];}
    $('connection').textContent=e.message;
  }finally{pending=false;updateButtons();drawAuction();}
@@ -381,7 +409,7 @@ function drawAuction(){
  $('setup').hidden=!hosted||ready||offline||heSession.connected;
  $('export').hidden=!n;
  $('explain').textContent=n<2?'Добавь минимум два варианта для розыгрыша.':
-    heSession.connected?'Все выбранные фильмы будут переданы в HeAuc. Включи «Выбывание», а после финала заверши аукцион.':
+    heSession.connected?'Колесо с выбранными фильмами откроется в новой вкладке HeAuc. Включи «Выбывание», а после финала заверши аукцион.':
     heSession.available&&!ready?'Подключи аккаунт HeAuc, чтобы передать фильмы и получить результаты.':
     !hosted?'«Колесо» откроет HeAuc в отдельном окне со всеми выбранными фильмами.':
     ready?'Список будет передан в HeAuc. Запусти розыгрыш в открывшейся вкладке.':
