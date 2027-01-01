@@ -141,11 +141,36 @@ test('Второй экран содержит только выбранный �
  await n.add.onclick();
  run("location.hash='#wheel';render()");
  assert.equal(n.lots.children.length,2);
+ assert.equal(n.lotsTitle.textContent,'2 / 24');
  assert.equal(n.openWheel.disabled,false);
  assert.equal(n.lots.children[0].children[0].dataset.title,'Интерстеллар (2014)');
  await n.lots.children[0].children[1].onclick();
  assert.equal(n.openWheel.disabled,true);
+ assert.equal(n.lotsTitle.textContent,'1 / 24');
  assert.equal(run('guestState().lots.length'),1);
+});
+test('Быстрые клавиши подбора не мешают вводу и открытым диалогам',()=>{
+ const {nodes:n,events,run}=startUi();
+ const clicks=[];
+ for(const id of ['roll','add','findFilm'])n[id].click=()=>clicks.push(id);
+ const press=(code,target=null)=>events.keydown({code,target:{closest:()=>target},preventDefault(){}});
+ press('Space');press('KeyA');press('Slash');
+ press('KeyA',n.from);press('Slash',n.to);
+ n.dialog.open=true;press('Space');press('KeyA');press('Slash');
+ n.dialog.open=false;
+ run("location.hash='#history';render()");
+ press('Space');press('KeyA');
+ assert.deepEqual(clicks,['roll','add','findFilm']);
+});
+test('Из пустого журнала можно оценить последний фильм и увидеть его в журнале',()=>{
+ const {nodes:n,run}=startUi();
+ run("select(catalog[1]);location.hash='#ratings';render()");
+ assert.equal(n.summary.textContent,'0');
+ n.reviews.children[0].children.at(-1).onclick();
+ assert.equal(n.modal.children[0].textContent,'Интерстеллар (2014)');
+ n.modal.children[1].children[1].children[8].children[0].onclick();
+ assert.equal(n.summary.textContent,'1');
+ assert.equal(n.reviews.children[0].className,'review');
 });
 test('Выгрузка HeAuc добавляет вес 1 даже к названиям с числами',async()=>{
  const {run,nodes:n}=startUi();

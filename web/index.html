@@ -16,10 +16,22 @@
 </head>
 <body>
 <header><div class="wrap bar">
-  <a class="brand" href="#pick" aria-label="не придумал, главная"><span aria-hidden="true">🐷</span>не придумал</a>
+  <a class="brand" href="#pick" aria-label="не придумал, главная">
+    <svg class="mascot" viewBox="0 0 48 44" aria-hidden="true">
+      <g id="pig">
+        <path fill="#f697af" d="M5 19C1 14 0 4 3 2c2-2 12 1 16 6h10c4-5 14-8 16-6 3 2 2 12-2 17Z"/>
+        <path fill="#c94d7a" d="m6 6 9 4-7 6zm36 0-9 4 7 6Z"/>
+        <path fill="#ffb5c3" d="M24 5C11 5 2 14 2 26c0 11 9 16 22 16s22-5 22-16C46 14 37 5 24 5Z"/>
+        <path fill="#15141c" d="M3 16q9-2 18 0h6q9-2 18 0v3l-2 1q-1 8-8 8c-5 0-7-3-9-8h-4c-2 5-4 8-9 8q-7 0-8-8l-2-1Z"/>
+        <path d="m11 22 4-4m17 4 4-4" stroke="#fef8ff" stroke-width="2.3" stroke-linecap="round"/>
+        <ellipse cx="24" cy="32" rx="9" ry="6.5" fill="#ec7795"/>
+        <path stroke="#6b2947" stroke-width="3" stroke-linecap="round" d="M21 31v2m6-2v2"/>
+      </g>
+    </svg>не придумал
+  </a>
   <nav aria-label="Разделы">
     <a href="#pick"><i data-icon="shuffle"></i>Подбор</a>
-    <a href="#wheel"><i data-icon="wheel"></i>Список<span id="count" hidden></span></a>
+    <a href="#wheel"><i data-icon="list"></i>Список<span id="count" hidden></span></a>
     <a href="#ratings"><i data-icon="star"></i>Оценки</a>
     <a href="#history"><i data-icon="history"></i>История</a>
   </nav>
@@ -29,7 +41,7 @@
       <button id="aqua" aria-label="Бирюзовая тема" title="Бирюзовая тема" aria-pressed="false"><i data-icon="check"></i></button>
     </div>
     <div class="relative account">
-      <button id="profile" aria-expanded="false"><span id="avatar"></span><span id="who"></span><i data-icon="down"></i></button>
+      <button id="profile" aria-expanded="false" aria-controls="profiles"><span id="avatar" aria-hidden="true"></span><span id="who"></span><i data-icon="down"></i></button>
       <div id="profiles" class="popover" hidden><small>Мои списки</small>
         <button data-profile="personal">Я</button><button data-profile="friend">Слава</button>
       </div>
@@ -39,11 +51,11 @@
 <main class="wrap">
   <section id="pick">
     <div class="filters">
-      <div id="kinds" aria-label="Категории, можно выбрать несколько"></div>
+      <div id="kinds" role="group" aria-label="Категории, можно выбрать несколько"></div>
       <div class="filterTools">
-        <button id="findFilm" class="chip find"><i data-icon="search"></i>Поиск</button>
+        <button id="findFilm" class="chip find" aria-keyshortcuts="/"><i data-icon="search"></i>Поиск<kbd aria-hidden="true">/</kbd></button>
         <div class="relative years">
-          <button id="yearBtn" class="chip" aria-expanded="false"><i data-icon="calendar"></i><span id="range">Годы выпуска</span><i data-icon="down"></i></button>
+          <button id="yearBtn" class="chip" aria-expanded="false" aria-controls="yearForm"><i data-icon="calendar"></i><span id="range">Годы выпуска</span><i data-icon="down"></i></button>
           <form id="yearForm" class="popover" hidden>
             <strong>Год выпуска · 1980–2027</strong>
             <div class="row"><input type="number" placeholder="От" aria-label="От" id="from" min="1980" max="2027"><input type="number" placeholder="До" aria-label="До" id="to" min="1980" max="2027"></div>
@@ -53,72 +65,83 @@
       </div>
     </div>
     <article id="hero">
-      <div id="art"></div>
-      <button class="round" id="rateFilm" title="Оценить фильм" aria-label="Оценить фильм"><i data-icon="star"></i></button>
-      <div id="poster"></div>
+      <div id="art" aria-hidden="true"></div>
+      <button id="rateFilm" title="Оценить фильм" aria-label="Оценить фильм"><i data-icon="star"></i>Оценить</button>
+      <button id="poster" title="Увеличить постер" aria-label="Увеличить постер"></button>
       <div class="content">
         <div class="meta"><span id="rating"></span><span id="details"></span></div>
         <h1 id="title" aria-live="polite"></h1>
         <div id="facts"></div>
         <p id="desc"></p>
         <div class="actions">
-          <button class="primary" id="roll"><i data-icon="shuffle"></i><span>Random</span></button>
-          <button id="add"></button>
+          <button class="primary" id="roll" aria-keyshortcuts="Space"><i data-icon="shuffle"></i><span>Random</span></button>
+          <button id="add" aria-keyshortcuts="A"></button>
           <a id="kinopoisk" target="_blank" rel="noopener noreferrer" class="button">Кинопоиск<i data-icon="external"></i></a>
-          <button id="about" title="О фильме" aria-label="Подробнее"><i data-icon="info"></i></button>
+          <button id="about" title="О фильме" aria-label="Подробнее"><i data-icon="info"></i><span>Подробнее</span></button>
         </div>
       </div>
     </article>
     <div id="status" role="status" hidden></div>
+    <div class="shortcuts">
+      <span><kbd>Пробел</kbd> Новый вариант</span>
+      <span><kbd>A</kbd> Добавить или убрать</span>
+      <span><kbd>/</kbd> Поиск</span>
+    </div>
   </section>
   <section id="ratings" hidden>
-    <div class="sectionHead"><h2>Наши оценки</h2><div class="row"><button id="addScore" class="primary"><i data-icon="search"></i>Найти и оценить</button></div></div>
-    <p id="summary"></p>
+    <div class="sectionHead"><h2>Наши оценки <span id="summary" class="counter"></span></h2>
+      <button id="addScore" class="primary"><i data-icon="search"></i>Найти и оценить</button>
+    </div>
+    <div id="friends" aria-label="Участники"></div>
     <small id="scoreStatus" role="status"></small>
     <div id="reviews"></div>
   </section>
   <section id="library" hidden>
     <div class="sectionHead"><h2>История</h2><button class="chip" id="refresh"><i data-icon="history"></i>Обновить</button></div>
     <div class="historyPanel">
-      <div class="row"><h3>Победители HeAuc</h3><a class="chip button connect" id="historyLogin" href="/auth/hepega?next=history" hidden>Подключить HeAuc</a></div>
-      <p id="historyStatus" role="status"></p>
+      <div class="historyTop">
+        <i data-icon="trophy"></i>
+        <div><h3>Победители HeAuc</h3><p id="historyStatus" role="status"></p></div>
+        <a class="chip button connect" id="historyLogin" href="/auth/hepega?next=history" hidden>Подключить HeAuc</a>
+      </div>
       <div id="winners"></div>
     </div>
     <div class="sectionHead"><h3>Недавний подбор</h3><button id="clear" class="chip"><i data-icon="trash"></i>Очистить</button></div>
     <div id="collection" class="grid"></div>
   </section>
   <section id="wheel" hidden>
-    <div class="sectionHead"><h2 id="lotsTitle">Список для HeAuc</h2><button class="chip" id="clearLots"><i data-icon="trash"></i>Очистить</button></div>
+    <div class="sectionHead"><h2>Список для HeAuc <span class="counter" id="lotsTitle"></span></h2><button class="chip" id="clearLots"><i data-icon="trash"></i>Очистить</button></div>
     <div class="queue">
-      <div>
+      <div class="queueList">
         <div id="lots"></div>
         <div class="lotTools">
           <button class="chip find" id="findLot"><i data-icon="search"></i>Поиск</button>
-          <a class="button chip" href="#pick"><i data-icon="shuffle"></i>Добавить из подбора</a>
+          <a class="button chip" href="#pick"><i data-icon="shuffle"></i>Из подбора</a>
         </div>
       </div>
       <aside>
+        <div class="reel" aria-hidden="true"><i data-icon="wheel"></i></div>
         <h3>Розыгрыш в HeAuc</h3>
         <p id="explain"></p>
-        <a class="button connect" id="connect" href="/auth/hepega" hidden>Подключить HeAuc</a>
+        <a class="button primary" id="connect" href="/auth/hepega" hidden>Подключить HeAuc<i data-icon="right"></i></a>
         <button id="apiWheel" class="primary" hidden><i data-icon="wheel"></i>Колесо<i data-icon="external"></i></button>
         <button id="openWheel" class="primary"><i data-icon="wheel"></i>Колесо<i data-icon="external"></i></button>
         <button class="plain" id="disconnect" hidden>Отключить HeAuc</button>
         <p id="connection" role="status"></p>
-        <button class="plain" id="setup" hidden>Как включить автоперенос</button>
-        <button class="plain" id="export" hidden>Скачать список для HeAuc</button>
+        <button class="plain" id="setup" hidden><i data-icon="info"></i>Как включить автоперенос</button>
+        <button class="plain" id="export" hidden><i data-icon="download"></i>Скачать список для HeAuc</button>
       </aside>
     </div>
   </section>
 </main>
 <footer><div class="wrap">
-  <a href="#pick" class="footBrand"><span aria-hidden="true">🐷</span> не придумал</a>
+  <a href="#pick" class="footBrand"><svg class="mascot" viewBox="0 0 48 44" aria-hidden="true"><use href="#pig"/></svg> не придумал</a>
   <div class="footLinks">
     <a href="https://hepega.com/auc" target="_blank" rel="noopener noreferrer"><i data-icon="wheel"></i>HeAuc</a>
     <a href="https://www.kinopoisk.ru/" target="_blank" rel="noopener noreferrer"><i data-icon="movie"></i>Кинопоиск</a>
     <a href="https://hepega.com/guides/heauc" target="_blank" rel="noopener noreferrer"><i data-icon="info"></i>Гид по HeAuc</a>
   </div>
 </div></footer>
-<dialog id="dialog"><button class="round" aria-label="Закрыть" id="close"><i data-icon="x"></i></button><div id="modal"></div></dialog>
+<dialog id="dialog" aria-labelledby="modalHeading"><button class="round" aria-label="Закрыть" id="close"><i data-icon="x"></i></button><div id="modal"></div></dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>

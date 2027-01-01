@@ -13,7 +13,7 @@ async function request(url,body,headers={}){
   return res;
 }
 test('Веб-версия отдаёт только публичные файлы',async()=>{
-  for(const path of ['/','/styles.css','/app.js','/catalog.js','/grid.jpg','/hero.jpg']){
+  for(const path of ['/','/styles.css','/app.js','/catalog.js','/grid.jpg','/hero.jpg','/ratings.css','/ratings.js','/theme.js','/search.js']){
     const res=await request(path);
     assert.equal(res.status,200);assert.ok(res.body.length>200);
     for(const key of ['DISCORD_TOKEN','KP_TOKEN','POINTAUC_TOKEN']){
@@ -29,8 +29,17 @@ test('Запросы к профилям проверяют источник, и
   assert.equal((await request(path,{action:'open'},{origin:'https://example.org'})).status,403);
   assert.equal((await request(path,{action:'open'},{host:'example.org'})).status,403);
   assert.equal((await request('/api/status?profile=constructor')).status,400);
-  assert.equal((await request(path,{action:'add',movie:{title:'X'}})).status,400);
+  for(const movie of [{title:' '},{title:'X',id:'invalid'}]){
+    assert.equal((await request(path,{action:'add',movie})).status,400);
+  }
   assert.equal((await request('/api/status?profile=personal')).status,200);
+});
+test('Свой лот без идентификатора фильма можно добавить по названию',async t=>{
+  t.mock.method(Auction.prototype,'save',()=>{});
+  const path='/api/auction?profile=friend';
+  const response=await request(path,{action:'add',movie:{title:'X'}});
+  assert.equal(response.status,200);
+  assert.ok(JSON.parse(response.body).lots.some(lot=>lot.title==='X'));
 });
 test('Кинопоиск сохраняет пороги, диапазон и все виды мультфильмов',()=>{
   const p=movieQuery({kind:'cartoon',from:2001,to:2009}).searchParams;

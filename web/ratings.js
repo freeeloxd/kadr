@@ -1,6 +1,7 @@
 'use strict';
 function createJournal(){
  const names=['Слава','Ваня','Глеб','Саня','Сандрик'];
+ for(const name of names)$('friends').append(el('span',name));
  const keyFor=m=>canonical(full(m)).replace(/ё/g,'е');
  const entryId=x=>x.key+':'+x.slot;
  const records=new Map();
@@ -45,7 +46,7 @@ function createJournal(){
    try{
      const response=await api('ratings',{items:all()});
      if(merge(response.items))persist();
-     $('scoreStatus').textContent='Оценки видны всем посетителям сайта. Нажми на фильм, чтобы изменить баллы.';
+     $('scoreStatus').textContent='Оценки видны всем посетителям сайта.';
    }catch{
      $('scoreStatus').textContent='Оценки на устройстве. Повторяем подключение…';
    }finally{
@@ -68,16 +69,21 @@ function createJournal(){
    for(const x of all().sort((a,b)=>b.at-a.at)){
      if(x.score!=null&&!films.has(x.key))films.set(x.key,x.movie);
    }
-   $('summary').textContent=films.size?'Оценено фильмов и сериалов · '+films.size:'Слава, Ваня, Глеб, Саня и Сандрик';
+   $('summary').textContent=String(films.size);
    const reviews=$('reviews');reviews.replaceChildren();
-   if(!films.size)reviews.append(el('p','Пока нет оценок. Выбери просмотренный фильм или нажми звезду на его карточке.','empty'));
+   if(!films.size){
+     const latest=winnerMovies()[0]||historyItems[0]||current;
+     const rate=el('button','Оценить «'+latest.title+'»','chip');
+     rate.onclick=()=>editor(latest);
+     reviews.append(emptyState('star','Пока нет оценок','Найди просмотренный фильм по названию или нажми звезду на его карточке.',rate));
+   }
    for(const m of films.values()){
      const button=el('button',null,'review'),art=el('span',null,'cover'),title=el('span');
      if(m.id){
        const img=el('img');img.alt='';img.loading='lazy';
        img.src='https://st.kp.yandex.net/images/film_big/'+m.id+'.jpg';
        img.onerror=()=>art.replaceChildren(cover(m));art.append(img);
-     }else art.innerHTML=icon('movie');
+     }else art.append(cover(m));
      title.append(el('strong',m.title),el('small',[m.year,labels[m.kind]].filter(Boolean).join(' · ')));
      const votes=votesFor(m),line=el('span',null,'votes');
      votes.forEach((v,i)=>{
@@ -85,7 +91,9 @@ function createJournal(){
        if(v!=null)tint(value,v);
        tag.append(value);line.append(tag);
      });
-     title.append(line,el('small','Средняя · '+mean(votes)+' из 10','average'));
+     const average=el('small',null,'average');
+     average.innerHTML=icon('star');average.append(mean(votes)+' из 10');
+     title.append(line,average);
      button.append(art,title);button.onclick=()=>editor(m);reviews.append(button);
    }
  }
