@@ -15,13 +15,13 @@
   <a class="brand" href="#pick" aria-label="Кадр, главная"><svg viewBox="0 0 42 38" width="38" height="36" fill="none" aria-hidden="true"><path d="M5 8v22M13 5v28" stroke="currentColor" stroke-width="4.7" stroke-linecap="round"/><path fill="currentColor" d="M19 5a3 3 0 0 1 4.7-2.5l16 13.8a3.6 3.6 0 0 1 0 5.4l-16 13.8A3 3 0 0 1 19 33Z"/></svg>Кадр</a>
   <nav aria-label="Разделы">
     <a href="#pick"><i data-icon="shuffle"></i>Подбор</a>
-    <a href="#wheel"><i data-icon="wheel"></i>Колесо<span id="count" hidden></span></a>
+    <a href="#wheel"><i data-icon="wheel"></i>Список<span id="count" hidden></span></a>
     <a href="#saved"><i data-icon="bookmark"></i>Избранное</a>
     <a href="#history"><i data-icon="history"></i>История</a>
   </nav>
   <div class="relative account">
     <button id="profile" aria-expanded="false"><span id="avatar"></span><span id="who"></span><i data-icon="down"></i></button>
-    <div id="profiles" class="popover" hidden><small>Профиль Hepega</small>
+    <div id="profiles" class="popover" hidden><small>Мои списки</small>
       <button data-profile="personal">Я</button><button data-profile="friend">Слава</button>
     </div>
   </div>
@@ -29,30 +29,29 @@
 <main class="wrap">
   <section id="pick">
     <div class="filters">
-      <div id="kinds" aria-label="Категории"></div>
-      <div class="row filterTools">
+      <div id="kinds" aria-label="Категории, можно выбрать несколько"></div>
       <div class="relative years">
-        <button id="yearBtn" class="chip" aria-expanded="false"><i data-icon="calendar"></i><span id="range">Все годы</span><i data-icon="down"></i></button>
+        <button id="yearBtn" class="chip" aria-expanded="false"><i data-icon="calendar"></i><span id="range">Годы выпуска</span><i data-icon="down"></i></button>
         <form id="yearForm" class="popover" hidden>
           <strong>Год выпуска</strong>
           <div class="row"><input type="number" placeholder="От" aria-label="От" id="from" min="1874" max="2050"><input type="number" placeholder="До" aria-label="До" id="to" min="1874" max="2050"></div>
           <div class="row"><button id="resetYears" type="button">Сбросить</button><button class="primary">Применить</button></div>
         </form>
       </div>
-      <button id="randomize" class="chip dice"><i data-icon="dice"></i>Рандомайзер</button>
-      </div>
     </div>
     <article id="hero">
       <div id="art"></div>
       <button class="round" id="bookmark" aria-label="В избранное"><i data-icon="bookmark"></i></button>
+      <div id="poster"></div>
       <div class="content">
         <div class="meta"><span id="rating"></span><span id="details"></span></div>
-        <h1 id="title"></h1>
+        <h1 id="title" aria-live="polite"></h1>
         <div id="facts"></div>
         <p id="desc"></p>
         <div class="actions">
-          <button class="primary" id="roll"><i data-icon="shuffle"></i><span>Ещё вариант</span></button>
+          <button class="primary" id="roll"><i data-icon="shuffle"></i><span>Random</span></button>
           <button id="add"></button>
+          <a id="kinopoisk" target="_blank" rel="noopener noreferrer" class="button">Кинопоиск<i data-icon="external"></i></a>
           <button id="about" title="О фильме" aria-label="Подробнее"><i data-icon="info"></i></button>
         </div>
       </div>
@@ -68,24 +67,22 @@
     <div id="collection" class="grid"></div>
   </section>
   <section id="wheel" hidden>
-    <div class="sectionHead"><h2>Колесо</h2><button id="fillWheel" class="chip dice"><i data-icon="dice"></i>Рандомайзер</button></div>
-    <div class="stage">
-      <div class="play">
-        <div class="disc"><div id="sectors" aria-hidden="true"></div><span id="hub"></span></div>
-        <div id="connection" role="status"></div>
-        <div class="actions">
-          <button id="spin" class="primary"><i data-icon="wheel"></i>Крутить</button>
-          <button id="openWheel"><i data-icon="external"></i>Открыть HeAuc</button>
-        </div>
-      </div>
-      <div class="queue">
-        <div class="sectionHead"><h3 id="lotsTitle">Варианты</h3><button class="chip" id="clearLots">Новый список</button></div>
+    <div class="sectionHead"><h2 id="lotsTitle">Список для HeAuc</h2><button class="chip" id="clearLots"><i data-icon="trash"></i>Очистить</button></div>
+    <div class="queue">
+      <div>
         <div id="lots"></div>
-        <div class="row"><a class="chip button" href="#pick">+ Из подбора</a><button class="chip" id="openAuction"></button></div>
-        <p id="explain"></p>
+        <a class="button chip" href="#pick"><i data-icon="plus"></i>Добавить из подбора</a>
       </div>
+      <aside>
+        <h3>Розыгрыш в HeAuc</h3>
+        <p id="explain"></p>
+        <button id="openWheel" class="primary"><i data-icon="wheel"></i>Колесо<i data-icon="external"></i></button>
+        <p id="connection" role="status"></p>
+        <button class="plain" id="setup" hidden>Как включить автоперенос</button>
+        <button class="plain" id="export" hidden>Скачать список для HeAuc</button>
+      </aside>
     </div>
-    <div class="sectionHead"><h3>Победители</h3></div><div id="winners"></div>
+    <div id="past" hidden><div class="sectionHead"><h3>Прошлые победители</h3></div><div id="winners"></div></div>
   </section>
 </main>
 <dialog id="dialog"><button class="round" aria-label="Закрыть" id="close"><i data-icon="x"></i></button><div id="modal"></div></dialog>

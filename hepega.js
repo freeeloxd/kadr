@@ -54,72 +54,6 @@ async function loadGuestLots(page,titles){
   await page.getByRole('button',{name:'Закрыть',exact:true}).click();
 }
 
-// One idle preview at most on the small Render instance. Requests are serialized
-// by the HTTP handler. Never reuse a guest for a different list or visitor.
-let preview;
-async function guestWheel(titles, action, ticket, launch=()=>chromium.launch({headless:true,timeout:15000})) {
-  const saved=preview;
-  preview=undefined;
-  const key=JSON.stringify(titles);
-  let browser,page,timer,stage='launch';
-  if(saved){
-    clearTimeout(saved.timer);
-    if(ticket===saved.ticket && key===saved.key && action==='draw'){
-      ({browser,page}=saved);
-    }else await saved.browser.close().catch(()=>{});
-  }
-  try {
-    browser??=await launch();
-    timer=setTimeout(()=>browser.close().catch(()=>{}),90000);
-    if(!page){
-      stage='load';
-      page=await browser.newPage({locale:'ru-RU',viewport:{width:1440,height:950}});
-      page.setDefaultTimeout(15000);
-      await page.goto(HOME,{waitUntil:'domcontentloaded',timeout:25000});
-      await page.locator('#lot-name').waitFor();
-      stage='lots';
-      await loadGuestLots(page,titles);
-      stage='wheel';
-      await page.getByRole('link',{name:'Колесо',exact:true}).click();
-      await page.waitForURL(HOME+'/wheel',{waitUntil:'commit'});
-      const duration=page.getByRole('textbox',{name:'',exact:true}).first();
-      await duration.fill('5');
-      await duration.press('Tab');
-    }
-    const spin=page.getByRole('button',{name:'Крутить!',exact:true});
-    if(action==='preview'){
-      stage='preview';
-      await spin.waitFor();
-      await page.evaluate(()=>document.fonts.ready.then(()=>true));
-      const image=(await page.screenshot({type:'jpeg',quality:84})).toString('base64');
-      clearTimeout(timer);
-      const ticket=randomUUID();
-      timer=setTimeout(()=>{
-        if(preview?.ticket===ticket)preview=undefined;
-        browser.close().catch(()=>{});
-      },90000);
-      timer.unref();
-      preview={key,ticket,page,browser,timer};
-      return {image,ticket};
-    }
-    stage='spin';
-    await spin.click();
-    await page.getByText('★ Победитель розыгрыша ★',{exact:true}).waitFor({timeout:60000});
-    stage='result';
-    const result=await page.evaluate(readWinner);
-    if (!result || !titles.includes(result.title)) throw new Error('Не удалось проверить результат Hepega.');
-    return {title:result.title,proof:result.proof};
-  } catch(e) {
-    e.stage=stage;
-    throw e;
-  } finally {
-    if(browser && browser!==preview?.browser){
-      clearTimeout(timer);
-      await browser.close().catch(()=>{});
-    }
-  }
-}
-
 class Auction {
   constructor(profile) {
     this.profile = profile;
@@ -145,33 +79,44 @@ class Auction {
   }
 
   async connect() {
-    if (!this.context) {
-      const options = { headless:false, viewport:null, locale:'ru-RU' };
-      if (process.env.HEPEGA_BROWSER_PATH) options.executablePath = process.env.HEPEGA_BROWSER_PATH;
-      else if (process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app')) options.channel='chrome';
-      fs.mkdirSync(DATA,{recursive:true,mode:0o700});
-      const context = await chromium.launchPersistentContext(path.join(DATA,'browser-'+this.profile), options)
-        .catch(() => { throw new Error('Не удалось открыть браузер. Установи Google Chrome или выполни npx playwright install chromium.'); });
-      this.context = context;
-      const timer = setInterval(()=>this.poll().catch(()=>{}), 500);
-      context.on('close',()=>{ clearInterval(timer); this.context = null; });
+    if(!this.browser?.isConnected()){
+      const options={headless:false};
+      if(process.env.HEPEGA_BROWSER_PATH)options.executablePath=process.env.HEPEGA_BROWSER_PATH;
+      else if(process.platform==='darwin' && fs.existsSync('/Applications/Google Chrome.app'))options.channel='chrome';
+      this.browser=await chromium.launch(options).catch(()=>{
+        throw new Error('Не удалось открыть браузер. Установи Google Chrome или выполни npx playwright install chromium.');
+      });
     }
-    let page = this.context.pages().find(p => this.isAuction(p));
-    if (!page) {
-      page = this.context.pages().find(p=>p.url()==='about:blank') || await this.context.newPage();
-      await page.goto(HOME,{ waitUntil:'domcontentloaded', timeout:20000 });
-    }
-    await page.bringToFront();
-    return page;
+    // A fresh guest context isolates this exact selection without clearing
+    // anyone's existing auction or closing a previous draw.
+    const context=await this.browser.newContext({locale:'ru-RU',viewport:null});
+    const page=await context.newPage();
+    page.on('close',()=>context.close().catch(()=>{}));
+    try{
+      await page.goto(HOME,{waitUntil:'domcontentloaded',timeout:30000});
+      await page.bringToFront();
+      return page;
+    }catch(error){await context.close().catch(()=>{});throw error;}
+  }
+
+  track(context){
+    this.context=context;
+    this.candidate=null;
+    clearInterval(this.timer);
+    this.timer=setInterval(()=>this.poll().catch(()=>{}),500);
+    context.on('close',()=>{
+      if(this.context===context){clearInterval(this.timer);this.context=null;}
+    });
   }
 
   async poll() {
     if (this.polling || !this.context) return;
     this.polling = true;
     try {
-      const page = this.context.pages().find(p=>this.isAuction(p) && new URL(p.url()).pathname === '/auc/wheel');
+      const context=this.context; const page = context.pages().find(p=>this.isAuction(p) && new URL(p.url()).pathname === '/auc/wheel');
       if (!page) return;
       const result = await page.evaluate(readWinner);
+      if(context!==this.context)return;
       if (!result) { this.candidate = null; this.dialogOpen = false; return; }
       const key = result.draw + '/' + result.title;
       if (this.candidate !== key) { this.candidate=key; return; }
@@ -180,7 +125,7 @@ class Auction {
       this.dialogOpen = result.dialog;
       if (this.state.winners[0]?.key === key && (result.draw || !newDialog)) return;
       const lot = this.state.lots.find(x=>x.title===result.title);
-      this.state.winners.unshift({key, title:result.title, id:randomUUID(), time:Date.now(), movie:lot?.movie});
+      this.state.winners.unshift({key, title:result.title, proof:result.proof, id:randomUUID(), time:Date.now(), movie:lot?.movie});
       this.state.winners.length = Math.min(this.state.winners.length,100);
       this.save();
     } finally { this.polling=false; }
@@ -193,38 +138,31 @@ class Auction {
         this.save();
         return;
       }
-      const title = movie && movie.title + (movie.year ? ' (' + movie.year + ')' : '');
-      if (action==='add' && this.state.lots.some(x=>x.title===title)) return;
-      const page = await this.connect();
-      page.setDefaultTimeout(7500);
-      if (action==='open') return;
-      if (action==='wheel') {
-        if(new URL(page.url()).pathname==='/auc/wheel') return;
-        if(new URL(page.url()).pathname!=='/auc')await page.getByRole('link',{name:'Аукцион',exact:true}).click();
-        await page.locator('#lot-name').waitFor();
-        const rows=page.getByRole('button',{name:'Удалить',exact:true});
-        if(!(await rows.count()) && this.state.lots.length){
-          for(const lot of [...this.state.lots].reverse())await submitLot(page,lot.title);
-        }
-        await page.getByRole('link',{name:'Колесо',exact:true}).click();
-        await page.waitForURL(HOME+'/wheel',{waitUntil:'commit'});
+      if(action==='remove'){
+        this.state.lots=this.state.lots.filter(lot=>lot.title!==movie);
+        this.save();
         return;
       }
-      if (new URL(page.url()).pathname === '/auc/wheel') {
-        const spinning=await page.getByRole('button',{name:/Ждём случайность|Остановить|Стоп|Крутится/}).count();
-        if (spinning || !await page.getByRole('button',{name:'Крутить!',exact:true}).isEnabled().catch(()=>false)) {
-          throw new Error('Дождись остановки колеса и вернись в раздел «Аукцион».');
-        }
+      if(action==='add'){
+        const title=movie.title.trim().replace(/\s+/g,' ')+(movie.year?' ('+movie.year+')':'');
+        if(this.state.lots.some(x=>x.movie?.id===movie.id||x.title.toLowerCase()===title.toLowerCase()))return;
+        if(this.state.lots.length>=24)throw new Error('В списке уже 24 варианта.');
+        this.state.lots.unshift({title,movie,time:Date.now()});
+        this.save();
+        return;
       }
-      if (new URL(page.url()).pathname !== '/auc') {
-        await page.getByRole('link',{name:'Аукцион',exact:true}).click();
-      }
-      await submitLot(page,title);
-      this.state.lots.unshift({ title, movie, time:Date.now() });
-      this.save();
+      if(action!=='wheel'||this.state.lots.length<2)throw new Error('Добавь как минимум два варианта.');
+      const page=await this.connect();
+      page.setDefaultTimeout(15000);
+      await page.locator('#lot-name').waitFor();
+      await loadGuestLots(page,this.state.lots.map(lot=>lot.title));
+      await page.getByRole('link',{name:'Колесо',exact:true}).click();
+      await page.waitForURL(HOME+'/wheel',{waitUntil:'commit'});
+      await page.getByRole('button',{name:'Крутить!',exact:true}).waitFor();
+      this.track(page.context());
     });
-    this.queue = job.catch(()=>{});
+    this.queue=job.catch(()=>{});
     return job;
   }
 }
-module.exports = { Auction, readWinner, guestWheel };
+module.exports={Auction,readWinner,loadGuestLots};

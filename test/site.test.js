@@ -47,26 +47,45 @@ test('Поиск ссылки для победителя работает бе�
  const res=await request('/api/watch',{title});
  assert.match(JSON.parse(res.body).url,/^https:\/\/kinomig\.tv\//);
 });
-test('Два одновременных запроса дают один лот после подтверждения в Hepega',async()=>{
+test('Выбор фильмов локально до перехода в HeAuc, без дублей и автопрокрутки',async()=>{
  const a=new Auction('test');
- let rows=0; const inputs={};
+ let rows=0,opened=0,connected=0;
+ const inputs={},titles=[];
  a.save=()=>{};
- a.connect=async()=>({
-   url:()=> 'https://hepega.com/auc',setDefaultTimeout(){},
-   locator:id=>({waitFor(){},inputValue:()=>'',fill:value=>{inputs[id]=value;}}),
-   getByRole:(role,{name})=>name==='Лот'?{click:()=>rows++}:{count:()=>rows,nth:index=>({waitFor:async()=>assert.ok(index<rows)})}
- });
+ a.track=()=>{};
+ a.connect=async()=>{
+   connected++;
+   return {
+     url:()=> 'https://hepega.com/auc',setDefaultTimeout(){},waitForURL(){},context(){},
+     locator:id=>({waitFor(){},inputValue:()=>'',fill:value=>{inputs[id]=value;}}),
+     getByRole:(role,{name})=>{
+       if(name==='Лот')return {click:()=>{rows++;titles.push(inputs['#lot-name']);}};
+       if(name==='Колесо')return {click:()=>{opened++;}};
+       if(name==='Крутить!')return {waitFor(){}};
+       return {count:()=>rows,nth:index=>({waitFor:async()=>assert.ok(index<rows)})};
+     }
+   };
+ };
  const movie={title:'Пример',year:2020,id:1};
  await Promise.all([a.run('add',movie),a.run('add',movie)]);
- assert.deepEqual(inputs,{'#lot-name':'Пример (2020)','#lot-amount':'1'});
- assert.equal(rows,1);assert.equal(a.status().lots.length,1);
+ assert.equal(a.status().lots.length,1);
+ await a.run('add',{title:'Тест',year:2001,id:2});
+ assert.equal(connected,0);
+ await a.run('wheel');
+ assert.equal(opened,1);
+ assert.deepEqual(titles,['Тест (2001)','Пример (2020)']);
+ await a.run('remove','Тест (2001)');
+ assert.equal(a.status().lots.length,1);
  await a.run('clear');assert.equal(a.status().lots.length,0);
 });
-test('Отказ Hepega не создаёт ложного подтверждения',async()=>{
+test('Ошибка переноса в HeAuc не удаляет выбор',async()=>{
  const a=new Auction('test');
+ a.save=()=>{};
  a.connect=async()=>{throw new Error('закрыто');};
- await assert.rejects(a.run('add',{title:'Нет соединения'}),/закрыто/);
- assert.equal(a.status().lots.length,0);
+ await a.run('add',{id:1,title:'Пример'});
+ await a.run('add',{id:2,title:'Фильм'});
+ await assert.rejects(a.run('wheel'),/закрыто/);
+ assert.equal(a.status().lots.length,2);
 });
 test('Текущий сектор не считается победой, повторный опрос не дублирует победителя',async()=>{
  const a=new Auction('test'); a.save=()=>{};

@@ -5,7 +5,7 @@ process.env.KADR_CLOUD='1';
 process.env.RENDER_EXTERNAL_HOSTNAME='kadr-test.onrender.com';
 process.env.PORT='10000';
 const {handle}=require('../server');
-const {guestWheel}=require('../hepega');
+const {loadGuestLots}=require('../hepega');
 
 async function request(url,body,headers={}){
   const host=process.env.RENDER_EXTERNAL_HOSTNAME;
@@ -27,27 +27,10 @@ test('Облачный сервер не открывает локальные �
   assert.equal((await request('/api/auction',{action:'draw',titles:['A','A']})).status,400);
   assert.equal((await request('/api/auction',{action:'draw',titles:['A','B']},{origin:'https://another.example'})).status,403);
 });
-test('Гостевое колесо принимает проверенного победителя и закрывает браузер',async()=>{
-  const titles=['А (2000)','Б (2001)'];
-  let rows=0,closed=0,winner=titles[1];
-  const page={
-   url:()=> 'https://hepega.com/auc',setDefaultTimeout(){},goto(){},waitForURL(){},
-   locator:()=>({waitFor(){},inputValue:()=>'',fill(){}}),
-   getByText:()=>({waitFor(){}}),evaluate:()=>({title:winner}),screenshot:()=>Buffer.from('test'),
-   getByRole:(role,{name})=>name==='Удалить'?{count:()=>rows,nth:index=>({waitFor:async()=>assert.ok(index<rows)})}:
-     role==='textbox'?{first:()=>({fill(){},press(){}})}:{waitFor(){},click:()=>{if(name==='Лот')rows++;}}
-  };
-  const launch=async()=>({newPage:async()=>page,close:async()=>{closed++;}});
-  assert.equal((await guestWheel(titles,'draw',null,launch)).title,titles[1]);assert.equal(rows,2);assert.equal(closed,1);
-  const first=await guestWheel(titles,'preview',null,launch);
-  assert.equal(first.image,Buffer.from('test').toString('base64'));
-  assert.equal(closed,1);
-  await guestWheel(titles,'draw',first.ticket,launch);
-  assert.equal(rows,4);assert.equal(closed,2);
-  await guestWheel(titles,'preview',null,launch);
-  await guestWheel(titles,'draw','different-ticket',launch);
-  assert.equal(rows,8);assert.equal(closed,4);
-  winner='Посторонний лот';await assert.rejects(guestWheel(titles,'draw',null,launch));assert.equal(closed,5);
+test('Сервер не запускает розыгрыш и не отдаёт снимки',async()=>{
+  for(const action of ['preview','draw']){
+    assert.equal((await request('/api/auction',{action,titles:['А','Б']})).status,400);
+  }
 });
 test('Подбор различает перенаправление и отказ в доступе, не раскрывая секреты',async t=>{
   const previous=process.env.KP_TOKEN;
@@ -69,7 +52,7 @@ test('Подбор различает перенаправление и отка
 });
 test('Список из 24 лотов передаётся одним файлом с точными названиями и весами',async()=>{
  const titles=Array.from({length:24},(_,i)=>'Фильм '+(i+1)+' (2025)');
- let rows=0,uploaded,closed=0;
+ let rows=0,uploaded;
  const page={
    url:()=> 'https://hepega.com/auc',setDefaultTimeout(){},goto(){},waitForURL(){},
    locator:()=>({waitFor(){}}),evaluate:()=>({title:titles[23]}),
@@ -81,9 +64,8 @@ test('Список из 24 лотов передаётся одним файло
    getByRole:(role,{name})=>name==='Удалить'?{count:()=>rows,nth:index=>({waitFor:()=>assert.equal(index,rows-1)})}:
      role==='textbox'?{first:()=>({fill(){},press(){}})}:{click(){assert.notEqual(name,'Лот');}}
  };
- const result=await guestWheel(titles,'draw',null,async()=>({newPage:async()=>page,close:async()=>{closed++;}}));
- assert.equal(result.title,titles[23]);
+ await loadGuestLots(page,titles);
  assert.equal(uploaded.name,'kadr.txt');
  assert.equal(uploaded.buffer.toString(),titles.map(t=>t+' 1').join('\n'));
- assert.equal(closed,1);
+
 });

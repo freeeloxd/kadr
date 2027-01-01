@@ -5,3 +5,6 @@
 !hepega.js
 !web/
 !web/**
+
+!extension/
+!extension/**

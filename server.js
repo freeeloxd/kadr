@@ -5,7 +5,7 @@ const { execFile } = require('node:child_process');
 const https = require('node:https');
 const os = require('node:os');
 const fs = require('node:fs/promises');
-const {Auction,guestWheel} = require('./hepega');
+const {Auction} = require('./hepega');
 const {normalize,kinomigLinks,findWinnerWatchOptions} = require('./watch');
 const {chromium} = require('playwright');
 
@@ -15,7 +15,8 @@ const origin=cloud && process.env.RENDER_EXTERNAL_HOSTNAME?'https://'+process.en
 const assets={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',jpg:'image/jpeg'};
 const profiles = cloud ? {personal:null,friend:null} : {personal:new Auction('personal'),friend:new Auction('friend')};
-let drawing=false;
+if(cloud)assets['/kadr-heauc.zip']='kadr-heauc.zip';
+mime.zip='application/zip';
 const budgets=new Map();
 function allow(req,route) {
   const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket?.remoteAddress||'unknown';
@@ -71,7 +72,7 @@ async function pick(params) {
   const x=await readMovie(movieQuery(params));
   if(!x.name || !x.id) throw new Error('Нет вариантов');
   const names=list=>[...new Set((list||[]).map(v=>v.name).filter(Boolean))].join(', ');
-  return {id:x.id,title:x.name,year:x.year,kind:params.kind,rating:x.rating?.kp?.toFixed(1),
+  return {id:x.id,title:x.name.trim(),year:x.year,series:!!x.isSeries,kind:params.kind,rating:x.rating?.kp?.toFixed(1),
     genres:names(x.genres?.slice(0,3)),countries:names(x.countries),desc:(x.description||'').slice(0,1600),
     duration:x.movieLength?x.movieLength+' мин':x.seriesLength?x.seriesLength+' мин / серия':'',
     image:safeImage(x.poster?.url||x.poster?.previewUrl),backdrop:safeImage(x.backdrop?.url)};
@@ -109,6 +110,7 @@ async function handle(req,res) {
   if(req.method==='GET' && Object.hasOwn(assets,route)){
     const name=assets[route];
     const bytes=await fs.readFile(path.join(__dirname,'web',name));
+    if(name.endsWith('.zip'))res.setHeader('Content-Disposition','attachment; filename="kadr-heauc.zip"');
     res.writeHead(200,{'Content-Type':mime[name.split('.').pop()],'Cache-Control':name.endsWith('.jpg')?'private, max-age=3600':'no-cache'});
     return res.end(bytes);
   }
@@ -124,23 +126,7 @@ async function handle(req,res) {
   try {input=JSON.parse(body);}catch{return json(400,{error:'Неверный запрос'});}
   if(cloud && ['/api/pick','/api/watch','/api/auction'].includes(route) && !allow(req,route))
     return json(429,{error:'Слишком много запросов. Повтори через минуту.'});
-  if(cloud && route==='/api/auction'){
-    const titles=input?.titles;
-    if(!['preview','draw'].includes(input?.action)||!Array.isArray(titles)||titles.length<2||titles.length>24||
-        titles.some(t=>typeof t!=='string'||!t.trim()||t.length>260||/[\r\n]/.test(t))||new Set(titles).size!==titles.length)
-      return json(400,{error:'Выбери от 2 до 24 разных фильмов.'});
-    if(drawing)return json(409,{error:'Идёт другой розыгрыш. Повтори через минуту.'});
-    drawing=true;
-    try {return json(200,await guestWheel(titles,input.action,input.ticket));}
-    catch(e){
-      console.warn('Hepega:',e.stage,e.name);
-      const messages={launch:'Не удалось запустить браузер HeAuc.',load:'HeAuc не загрузился на сервере.',
-        lots:'HeAuc не подтвердил добавление всех вариантов.',wheel:'HeAuc не открыл колесо.',
-        preview:'Не удалось показать колесо HeAuc.',spin:'HeAuc не подтвердил завершение розыгрыша.'};
-      return json(502,{error:messages[e.stage]||'Не удалось проверить результат HeAuc.'});
-    }
-    finally {drawing=false;}
-  }
+  if(cloud && route==='/api/auction')return json(400,{error:'Розыгрыш доступен только на сайте HeAuc.'});
   if(route==='/api/pick'){
     try{return json(200,await pick(input));}catch(err){
       // Only expose known categories. Upstream errors can include credentials.
@@ -160,12 +146,13 @@ async function handle(req,res) {
   if(route==='/api/watch' && typeof input?.title==='string' && input.title.length<=300){
     return json(200,await findLink(input.title));
   }
-  if(route==='/api/auction' && ['open','wheel','add','clear'].includes(input?.action)){
+  if(route==='/api/auction' && ['wheel','add','remove','clear'].includes(input?.action)){
     const {action,movie}=input;
     if(action==='add' && (!Number.isSafeInteger(movie?.id) || typeof movie.title!=='string' || !movie.title.trim() ||
         movie.title.length>250 || (movie.year && !validYear(movie.year))))return json(400,{error:'Некорректный лот'});
     try {
-      await auction.run(action,movie);
+      if(action==='remove' && typeof input.title!=='string')return json(400,{error:'Укажи название.'});
+      await auction.run(action,action==='remove'?input.title:movie);
       return json(200,auction.status());
     } catch(err){
       const message=/^[А-ЯЁ]/.test(err.message) ? err.message : 'Проверь окно Hepega и подключение к интернету. Действие не подтверждено.';
@@ -197,7 +184,7 @@ if(require.main===module){
   for(const signal of ['SIGINT','SIGTERM']){
     process.once(signal,async()=>{
       server.close();
-      await Promise.allSettled(Object.values(profiles).map(p=>p?.context?.close()));
+      await Promise.allSettled(Object.values(profiles).map(p=>p?.browser?.close()));
       process.exit(0);
     });
   }

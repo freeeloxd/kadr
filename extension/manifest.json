@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Кадр → HeAuc",
+  "description": "По нажатию «Колесо» открывает HeAuc и добавляет фильмы из выбранного списка.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "102",
+  "permissions": ["storage"],
+  "background": {"service_worker": "worker.js"},
+  "content_scripts": [
+    {"matches": ["https://kadr-freeeloxd.onrender.com/*"], "js": ["kadr.js"]},
+    {"matches": ["https://hepega.com/auc", "https://hepega.com/auc/"], "js": ["heauc.js"]}
+  ]
+}

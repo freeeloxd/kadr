@@ -88,57 +88,46 @@ test('Смена года во время запроса отбрасывает 
 });
 test('В облачном режиме списки изолированы по профилям в браузере',async()=>{
  const {run}=startUi();
- await run("hosted=true;guestAction('add')");
+ await run("editList('add',current)");
  assert.equal(run('guestState().lots.length'),1);
  run("switchProfile('friend')");
  assert.equal(run('guestState().lots.length'),0);
  run("switchProfile('personal')");
  assert.equal(run('guestState().lots.length'),1);
 });
-test('Рандомайзер учитывает фильтры, пропускает повторы и умеет удалять отдельный вариант',async()=>{
+test('Random показывает один постер и ссылку на Кинопоиск, добавление добровольное',async()=>{
  const {run,nodes:n}=startUi();
- await run(`(async()=>{
-   filters.selected=['movie'];filters.from=2000;
-   const a={kind:'movie',year:2010,id:5,title:'Маяк'};
-   const queue=[a,a,{...a,id:9,title:' МАЯК '},{...a,year:1920,id:8},{...a,id:6,title:'Берег'}];
-   askMovie=async()=>queue.shift();
-   await fillWheel(2);render();
- })()`);
- assert.equal(run('location.hash'),'#wheel');
- assert.equal(n.sectors.children.length,2);
- assert.equal(n.spin.disabled,false);
- assert.equal(run('auction.lots[0].movie.id'),6);
- await n.lots.children[0].children[1].onclick();
+ run("askMovie=async()=>({...catalog[3],image:'https://example.org/poster.jpg'})");
+ await n.roll.onclick();
+ assert.equal(n.roll.querySelector('span').textContent,'Random');
+ assert.equal(n.poster.children.at(-1).src,'https://example.org/poster.jpg');
+ assert.equal(n.kinopoisk.href,'https://www.kinopoisk.ru/series/404900/');
+ assert.equal(run('auction.lots.length'),0);
+ await n.add.onclick();
+ assert.equal(n.add['aria-pressed'],'true');
  assert.equal(run('auction.lots.length'),1);
- assert.equal(n.spin.disabled,true);
+ await n.add.onclick();
+ assert.equal(run('auction.lots.length'),0);
 });
-test('Локальное колесо сохраняет два розыгрыша и оставляет лоты на месте',async()=>{
+test('Второй экран содержит только выбранный список и переход в HeAuc',async()=>{
  const {run,nodes:n}=startUi();
- run("let seq=0; const crypto={getRandomValues:b=>{b[0]=0;}, randomUUID:()=>String(++seq)}");
- await run('fillWheel(3);');run('render()');
- await n.spin.onclick();
- assert.equal(n.dialog.open,true);
- assert.equal(run('auction.winners[0].title===auction.lots[0].title'),true);
- n.dialog.close();await n.spin.onclick();
- assert.equal(run('guestState().winners.length'),2);
- assert.equal(run('guestState().lots.length'),3);
-});
-test('Предпросмотр HeAuc передаёт все названия и отклоняет устаревшее колесо',async()=>{
- const {run,nodes:n}=startUi();
- await run('fillWheel(3)');run("render();let sent;api=async(_,body)=>{sent=body;return {ticket:'example',image:'test'}}");
- await n.openWheel.onclick();
- assert.equal(run('sent.action'),'preview');
- assert.equal(run('sent.titles.length'),3);
- const go=n.modal.children.find(x=>x.textContent==="Крутить в HeAuc");
- run("const data=guestState();data.lots.pop();write(guestKey(),data)");
- await go.onclick();
- assert.match(n.modal.children[1].textContent,/изменился/);
- assert.equal(run('sent.action'),'preview');
+ assert.doesNotMatch(source('index.html'),/Крутить|sectors|Рандомайзер/);
+ assert.equal(n.openWheel.disabled,true);
+ await n.add.onclick();
+ run('select(catalog[1])');
+ await n.add.onclick();
+ run("location.hash='#wheel';render()");
+ assert.equal(n.lots.children.length,2);
+ assert.equal(n.openWheel.disabled,false);
+ assert.equal(n.lots.children[0].children[0].dataset.title,'Интерстеллар (2014)');
+ await n.lots.children[0].children[1].onclick();
+ assert.equal(n.openWheel.disabled,true);
+ assert.equal(run('guestState().lots.length'),1);
 });
 test('Выгрузка HeAuc добавляет вес 1 даже к названиям с числами',async()=>{
  const {run,nodes:n}=startUi();
- await run("guestAction('add',{id:20,title:'Такси 2'})");
- await n.openAuction.onclick();
+ await run("editList('add',{id:20,title:'Такси 2'})");
+ await n.export.onclick();
  assert.equal(n.modal.children[2].value,'Такси 2 1');
  assert.equal(n.modal.children[3].download,'kadr.txt');n.dialog.onclose();
 });
