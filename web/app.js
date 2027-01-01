@@ -143,7 +143,8 @@ function tiles(target,list){
 }
 function updateButtons(){
  const added=contains(auction.lots,current);
- $('add').innerHTML=icon(added?'check':'plus')+(added?'Убрать из колеса':'В колесо');
+ $('add').innerHTML=icon(added?'check':'plus')+(added?'<span>Убрать<span class="removeSuffix"> из колеса</span></span>':'В колесо');
+ $('add').setAttribute('aria-label',added?'Убрать из колеса':'В колесо');
  $('add').setAttribute('aria-pressed',added);
  $('add').disabled=pending||busy||!loaded||(!added&&auction.lots.length>=24);
  $('add').title=!added&&auction.lots.length>=24?'В списке уже 24 варианта':'';
@@ -161,6 +162,7 @@ function poster(m){
  const box=$('poster'),img=el('img');
  const fallback='https://st.kp.yandex.net/images/film_big/'+m.id+'.jpg';
  img.alt='Постер · '+m.title;
+ img.onload=()=>img.classList.add('ready');
  img.onerror=()=>{
    if(img.src!==fallback){img.src=fallback;return;}
    img.remove();
@@ -497,6 +499,7 @@ function applyAuction(data){
    updateButtons();
    if(route()==='wheel')drawAuction();
    if(route()==='history')drawHistory();
+   if(route()==='ratings')journal.draw();
  }
  const winner=data.winners[0];
  if(winner&&winner.id!==before&&!initial&&!$('dialog').open)info(winner.movie,winner);

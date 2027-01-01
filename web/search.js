@@ -4,7 +4,7 @@ function movieSearch(){
  const input=el('input'),form=el('form'),submit=el('button','Найти','primary');
  const status=el('div',null,'searchStatus'),results=el('div',null,'matches');
  input.type='search';input.autocomplete='off';input.maxLength=180;
- input.placeholder='Фильм, сериал, аниме или мультфильм';
+ input.placeholder='Фильм или сериал';
  input.setAttribute('aria-label','Название фильма или сериала');
  status.setAttribute('role','status');
  form.id='movieSearch';form.append(input,submit);
