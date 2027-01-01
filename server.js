@@ -14,7 +14,7 @@ const {chromium} = require('playwright');
 const cloud=process.env.KADR_CLOUD==='1'||process.env.RENDER==='true';
 const port=Number(cloud?process.env.PORT||10000:process.env.WEB_PORT||4173);
 const origin=cloud && process.env.RENDER_EXTERNAL_HOSTNAME?'https://'+process.env.RENDER_EXTERNAL_HOSTNAME:'http://127.0.0.1:'+port;
-const assets={'/ratings.js':'ratings.js','/ratings.css':'ratings.css','/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
+const assets={'/theme.js':'theme.js','/ratings.js':'ratings.js','/ratings.css':'ratings.css','/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',jpg:'image/jpeg'};
 const profiles = cloud ? {personal:null,friend:null} : {personal:new Auction('personal'),friend:new Auction('friend')};
 if(cloud)assets['/kadr-heauc.zip']='kadr-heauc.zip';

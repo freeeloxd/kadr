@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>не придумал — что смотрим?</title>
-  <meta name="theme-color" content="#101012">
+  <meta id="themeColor" name="theme-color" content="#101012">
+  <script src="theme.js"></script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='88'%3E🐷%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script defer src="catalog.js"></script>
@@ -21,10 +22,16 @@
     <a href="#ratings"><i data-icon="star"></i>Оценки</a>
     <a href="#history"><i data-icon="history"></i>История</a>
   </nav>
-  <div class="relative account">
-    <button id="profile" aria-expanded="false"><span id="avatar"></span><span id="who"></span><i data-icon="down"></i></button>
-    <div id="profiles" class="popover" hidden><small>Мои списки</small>
-      <button data-profile="personal">Я</button><button data-profile="friend">Слава</button>
+  <div class="preferences">
+    <div class="themes" role="group" aria-label="Тема оформления">
+      <button id="classic" aria-label="Классическая тема" title="Классическая тема" aria-pressed="true"><i data-icon="check"></i></button>
+      <button id="aqua" aria-label="Бирюзовая тема" title="Бирюзовая тема" aria-pressed="false"><i data-icon="check"></i></button>
+    </div>
+    <div class="relative account">
+      <button id="profile" aria-expanded="false"><span id="avatar"></span><span id="who"></span><i data-icon="down"></i></button>
+      <div id="profiles" class="popover" hidden><small>Мои списки</small>
+        <button data-profile="personal">Я</button><button data-profile="friend">Слава</button>
+      </div>
     </div>
   </div>
 </div></header>

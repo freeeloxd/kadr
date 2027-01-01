@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const source=file=>fs.readFileSync(path.join(__dirname,'../web',file),'utf8');
 
-function startUi(){
+function startUi(memory=new Map()){
   const nodes={};
   class Element {
     constructor(tag){this.tagName=tag;this.children=[];this.style={setProperty(){}};this.dataset={};this.classList={add(){},toggle(){}};this.value='';}
@@ -26,16 +26,22 @@ function startUi(){
   for(const key of ['personal','friend']){
     const b=new Element('button');b.dataset.profile=key;nodes.profiles.append(b);
   }
-  const memory=new Map();
+  const events={};
+  const listen=(name,action)=>{
+    const previous=events[name];
+    events[name]=event=>{previous?.(event);action(event);};
+  };
   const context=vm.createContext({
-    document:{getElementById:id=>nodes[id],createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener(){}},
-    window:{addEventListener(){},scrollTo(){}},location:{protocol:'file:',hash:''},innerWidth:1280,
+    document:{documentElement:{dataset:{}},getElementById:id=>nodes[id],createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener:listen},
+    window:{addEventListener:listen,scrollTo(){}},location:{protocol:'file:',hash:''},innerWidth:1280,
     setTimeout(){},clearTimeout(){},setInterval(){},URL,Blob,
     localStorage:{getItem:key=>memory.get(key)||null,setItem:(key,v)=>memory.set(key,v)}
   });
   const run=script=>vm.runInContext(script,context);
+  run(source('theme.js'));
   run(source('catalog.js'));run(source('ratings.js'));run(source('app.js'));
-  return {nodes,run,memory};
+  events.DOMContentLoaded();
+  return {nodes,run,memory,events};
 }
 
 test('Старт, выбор нескольких категорий, диапазон и повторный подбор без сети',async()=>{
@@ -194,4 +200,28 @@ test('При блокировке вкладки доступна прямая �
  const link=n.connection.children.at(-1);
  assert.equal(link.href,'https://hepega.com/auc/wheel');
  assert.equal(link.target,'_blank');
+});
+
+test('Классическая тема по умолчанию, выбор бирюзовой сохраняется и синхронизируется',()=>{
+ const first=startUi();
+ assert.equal(first.nodes.classic['aria-pressed'],'true');
+ first.nodes.aqua.onclick();
+ assert.equal(first.run('document.documentElement.dataset.theme'),'aqua');
+ assert.equal(first.nodes.classic['aria-pressed'],'false');
+ const next=startUi(first.memory);
+ assert.equal(next.nodes.aqua['aria-pressed'],'true');
+ assert.equal(next.nodes.themeColor.content,'#061824');
+ next.nodes.classic.onclick();
+ first.events.storage({key:'kadr.theme'});
+ assert.equal(first.nodes.classic['aria-pressed'],'true');
+ assert.equal(first.nodes.themeColor.content,'#101012');
+});
+
+test('Переключение тем работает без доступа к хранилищу',()=>{
+ const ui=startUi();
+ ui.run('localStorage.getItem=localStorage.setItem=()=>{throw Error("blocked")}');
+ ui.nodes.aqua.onclick();
+ assert.equal(ui.nodes.aqua['aria-pressed'],'true');
+ ui.nodes.classic.onclick();
+ assert.equal(ui.nodes.classic['aria-pressed'],'true');
 });
