@@ -4,11 +4,11 @@
 #friends {display:flex; flex-wrap:wrap; gap:10px 20px; font-size:15px; font-weight:550}
 #friends span {display:flex; align-items:center; gap:7px}
 #friends span::before {content:""; width:8px; height:8px; border-radius:50%; background:var(--tone)}
-#friends span:nth-child(1),#scoreEditor>div:nth-child(2) {--tone:var(--friend-1)}
-#friends span:nth-child(2),#scoreEditor>div:nth-child(3) {--tone:var(--friend-2)}
-#friends span:nth-child(3),#scoreEditor>div:nth-child(4) {--tone:var(--friend-3)}
-#friends span:nth-child(4),#scoreEditor>div:nth-child(5) {--tone:var(--friend-4)}
-#friends span:nth-child(5),#scoreEditor>div:nth-child(6) {--tone:var(--friend-5)}
+:is(#friends,.votes)>span:nth-child(1),#scoreEditor>div:nth-child(2) {--tone:var(--friend-1)}
+:is(#friends,.votes)>span:nth-child(2),#scoreEditor>div:nth-child(3) {--tone:var(--friend-2)}
+:is(#friends,.votes)>span:nth-child(3),#scoreEditor>div:nth-child(4) {--tone:var(--friend-3)}
+:is(#friends,.votes)>span:nth-child(4),#scoreEditor>div:nth-child(5) {--tone:var(--friend-4)}
+:is(#friends,.votes)>span:nth-child(5),#scoreEditor>div:nth-child(6) {--tone:var(--friend-5)}
 #scoreStatus {display:block; min-height:22px; color:var(--muted); font-size:14px; margin:9px 0 24px}
 #reviews {display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr)); gap:18px}
 .review {
@@ -21,7 +21,11 @@
 .review strong {display:block; overflow-wrap:anywhere; line-height:1.25; font-size:19px; letter-spacing:-.3px; margin-bottom:5px}
 .review small,.votes {font-size:13px; font-weight:450; color:var(--muted)}
 .votes {display:flex; flex-wrap:wrap; gap:6px; margin:12px 0}
-.votes span {display:inline-flex; align-items:center; gap:6px; background:#ffffff0b; padding:5px 8px; border-radius:8px}
+.votes>span {
+ display:inline-flex; align-items:center; gap:6px; padding:5px 8px; border-radius:8px;
+ color:var(--tone); background:color-mix(in srgb,var(--tone) 16%,transparent);
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 21%,transparent);
+}
 .votes b {font-size:15px}
 #reviews .average,#average {display:flex; align-items:center; color:var(--accent); gap:6px; font-weight:650; font-size:15px}
 .average svg.icon {width:16px; height:16px; fill:currentColor}
