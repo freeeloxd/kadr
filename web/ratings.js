@@ -138,31 +138,8 @@ function createJournal(){
    modal(full(m),panel,help,average);
    editing();sync();
  }
- function choose(){
-   const search=el('input'),options=el('div');options.id='picker';
-   search.placeholder='Найти или ввести название';search.maxLength=170;
-   search.setAttribute('aria-label','Название просмотренного фильма');
-   const pool=new Map();
-   for(const movie of [...winnerMovies(),current,...auction.lots.map(x=>x.movie),...historyItems,...saved,...catalog]){
-     if(movie&&!pool.has(keyFor(movie)))pool.set(keyFor(movie),movie);
-   }
-   function list(){
-     const q=canonical(search.value);
-     options.replaceChildren();
-     for(const [key,m] of pool){
-       if(!key.includes(q.replace(/ё/g,'е')))continue;
-       const b=el('button',full(m));b.onclick=()=>editor(m);options.append(b);
-     }
-     if(q&&!pool.has(q)){
-       const m=movieFromTitle(search.value.trim());
-       const b=el('button','Оценить «'+full(m)+'»','primary');b.onclick=()=>editor(m);options.append(b);
-     }
-   }
-   search.oninput=list;modal('Оценить фильм',search,options);list();search.focus();
- }
- $('addScore').onclick=choose;
  $('rateFilm').onclick=()=>editor(current);
  window.addEventListener('storage',e=>{if(e.key==='kadr.ratings'&&merge(read('ratings',[])))refresh();});
  setInterval(()=>{if(!document.hidden&&(route()==='ratings'||$('dialog').open))sync();},12000);
- return {editor,draw,sync,refresh,rate,votesFor};
+ return {editor,draw,sync,refresh,rate,votesFor,movies:()=>all().filter(x=>x.score!=null).map(x=>x.movie)};
 }

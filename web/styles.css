@@ -294,3 +294,46 @@ footer a:hover,.connect{color:var(--accent)}
 @media(max-width:735px){
  [data-theme="aqua"] #hero:after{background:linear-gradient(0deg,#0a2739 38%,#0a2739ba 66%,#11547740)}
 }
+
+/* Search shares the same movie list and rating editor on all screens. */
+.filterTools,.lotTools,.matchActions,#movieSearch{display:flex;align-items:center;gap:9px}
+.lotTools{flex-wrap:wrap}
+.find{color:var(--accent)}
+.noPoster,.matchArt{display:grid;place-items:center;color:var(--muted)}
+#dialog:has(#movieSearch){width:min(720px,96%);padding-bottom:20px}
+#movieSearch{margin-top:22px}
+#movieSearch input{margin:0;height:46px;font-size:16px}
+#movieSearch button{height:46px}
+.searchStatus{font-size:13px;color:var(--muted);line-height:1.45;margin:14px 0 8px}
+.matches{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;max-height:clamp(150px,88dvh - 226px,500px)}
+.match{display:grid;align-items:center;grid-template-columns:46px minmax(0,1fr) auto;gap:14px;padding:12px 4px 12px 0;border-top:1px solid var(--line)}
+.matchArt{position:relative;overflow:hidden;border-radius:7px;background:var(--button);height:65px}
+.matchArt img{position:absolute;width:100%;height:100%;object-fit:cover}
+.matchTitle{font-size:16px;font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+#modal .matchLink{display:inline;margin:0}
+.matchLink:hover,.matchActions .added{color:var(--accent)}
+.matchTitle svg.icon{vertical-align:middle;width:14px;height:14px;margin-left:5px;color:var(--muted)}
+.matchTitle small{display:block;color:var(--muted);font-weight:400;margin-top:5px}
+.matchActions button{font-size:13px;gap:6px;min-height:38px;padding:0 12px;border-radius:10px}
+.matchActions .added{opacity:1;background:transparent}
+.matchActions svg.icon{width:16px;height:16px}
+@media(max-width:735px){
+ .filterTools{margin-top:9px;flex-wrap:wrap}.filterTools .years{margin:0}
+ .filterTools .years .popover{left:auto;right:0}
+}
+@media(max-width:600px){
+ #dialog:has(#movieSearch){padding:16px}
+ #movieSearch{gap:7px;margin-top:16px}
+ #movieSearch button{padding:0 13px}
+ .match{grid-template-columns:54px minmax(0,1fr);gap:8px 11px}
+ .matchArt{grid-row:span 2;height:80px}
+ .matchActions{gap:6px;flex-wrap:wrap}
+ .matchActions button{font-size:12px;gap:4px;padding:0 9px;min-height:36px}
+ .matchActions svg.icon{width:14px;height:14px}
+ .matchTitle{font-size:15px}
+}
+@media(max-width:490px){
+ .filterTools{margin:0;position:relative}
+ .filterTools .years{position:static}
+ .filterTools .years .popover{left:0;right:auto}
+}

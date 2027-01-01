@@ -17,10 +17,6 @@
 .votes b{font-size:16px}
 #reviews .average,#average{color:var(--accent)}
 #modal #scoreHelp{font-size:13px}
-#picker{max-height:42dvh;overflow:auto;scrollbar-width:thin}
-#picker button{width:100%;justify-content:start;padding:12px;margin-bottom:5px;text-align:left;overflow-wrap:anywhere}
-#picker button:hover{color:var(--accent)}
-#picker .primary:hover{color:#15151a}
 #scoreEditor>div>span:first-child{font-weight:600}
 #scoreEditor{margin:16px 0 20px;display:grid;gap:7px}
 #scoreEditor>div:first-child{display:flex;justify-content:space-between;font-weight:700;margin-bottom:4px}

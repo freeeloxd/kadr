@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const source=file=>fs.readFileSync(path.join(__dirname,'../web',file),'utf8');
 
-function startUi(memory=new Map()){
+function startUi(memory=new Map(),protocol='file:'){
   const nodes={};
   class Element {
     constructor(tag){this.tagName=tag;this.children=[];this.style={setProperty(){}};this.dataset={};this.classList={add(){},toggle(){}};this.value='';}
@@ -33,13 +33,13 @@ function startUi(memory=new Map()){
   };
   const context=vm.createContext({
     document:{documentElement:{dataset:{}},getElementById:id=>nodes[id],createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener:listen},
-    window:{addEventListener:listen,scrollTo(){}},location:{protocol:'file:',hash:''},innerWidth:1280,
+    window:{addEventListener:listen,scrollTo(){}},location:{protocol,hash:''},innerWidth:1280,
     setTimeout(){},clearTimeout(){},setInterval(){},URL,Blob,
     localStorage:{getItem:key=>memory.get(key)||null,setItem:(key,v)=>memory.set(key,v)}
   });
   const run=script=>vm.runInContext(script,context);
   run(source('theme.js'));
-  run(source('catalog.js'));run(source('ratings.js'));run(source('app.js'));
+  run(source('catalog.js'));run(source('ratings.js'));run(source('app.js'));run(source('search.js'));
   events.DOMContentLoaded();
   return {nodes,run,memory,events};
 }
@@ -224,4 +224,61 @@ test('Переключение тем работает без доступа к 
  assert.equal(ui.nodes.aqua['aria-pressed'],'true');
  ui.nodes.classic.onclick();
  assert.equal(ui.nodes.classic['aria-pressed'],'true');
+});
+
+test('Пять случайных и пять своих лотов в одном списке, без повторов',async()=>{
+ const {nodes:n,run}=startUi();
+ for(let i=0;i<5;i++){
+   await n.roll.onclick();
+   await n.add.onclick();
+ }
+ assert.equal(run('auction.lots.length'),5);
+ n.findFilm.onclick();
+ const [,form,,matches]=n.modal.children;
+ const field=form.children[0];
+ for(let i=1;i<=5;i++){
+   field.value='Свой фильм '+i+' (2003)';
+   field.oninput();
+   const add=matches.children[0].children[2].children[0];
+   assert.equal(add.disabled,false);
+   await add.onclick();
+   assert.equal(add.disabled,true);
+ }
+ assert.equal(run('guestState().lots.length'),10);
+ n.findLot.onclick();
+ const [,again,,results]=n.modal.children;
+ again.children[0].value='свой фильм 3 (2003)';
+ again.children[0].oninput();
+ assert.equal(results.children.length,1);
+ assert.equal(results.children[0].children[2].children[0].disabled,true);
+});
+
+test('Можно найти и оценить ранее просмотренный фильм без добавления в колесо',()=>{
+ const {nodes:n,run}=startUi();
+ n.addScore.onclick();
+ const [,form,,matches]=n.modal.children;
+ form.children[0].value='унесенные призраками';
+ form.children[0].oninput();
+ assert.equal(matches.children.length,1);
+ matches.children[0].children[2].children[1].onclick();
+ assert.equal(n.modal.children[0].textContent,'Унесённые призраками (2001)');
+ n.modal.children[1].children[1].children[8].children[0].onclick();
+ assert.equal(run('journal.votesFor(catalog[2])[0]'),8);
+ assert.equal(run('auction.lots.length'),0);
+});
+
+test('Запоздавший ответ не меняет результаты следующего поиска',async()=>{
+ const {nodes:n,run}=startUi(new Map(),'https:');
+ run('const resolveSearch={};api=(_,params)=>new Promise(resolve=>resolveSearch[params.query]=resolve)');
+ n.findFilm.onclick();
+ const [,form,,results]=n.modal.children;
+ form.children[0].value='Первый';
+ const first=form.onsubmit({preventDefault(){}});
+ form.children[0].value='Второй';
+ const second=form.onsubmit({preventDefault(){}});
+ run("resolveSearch['Второй']({movies:[{id:112,title:'Второй',year:1999,kind:'movie'}]})");
+ await second;
+ run("resolveSearch['Первый']({movies:[]})");
+ await first;
+ assert.equal(results.children[0].children[1].children[0].href,'https://www.kinopoisk.ru/film/112/');
 });

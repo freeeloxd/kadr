@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="ratings.css">
   <script defer src="ratings.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="search.js"></script>
 </head>
 <body>
 <header><div class="wrap bar">
@@ -39,13 +40,16 @@
   <section id="pick">
     <div class="filters">
       <div id="kinds" aria-label="Категории, можно выбрать несколько"></div>
-      <div class="relative years">
-        <button id="yearBtn" class="chip" aria-expanded="false"><i data-icon="calendar"></i><span id="range">Годы выпуска</span><i data-icon="down"></i></button>
-        <form id="yearForm" class="popover" hidden>
-          <strong>Год выпуска · 1980–2027</strong>
-          <div class="row"><input type="number" placeholder="От" aria-label="От" id="from" min="1980" max="2027"><input type="number" placeholder="До" aria-label="До" id="to" min="1980" max="2027"></div>
-          <div class="row"><button id="resetYears" type="button">Сбросить</button><button class="primary">Применить</button></div>
-        </form>
+      <div class="filterTools">
+        <button id="findFilm" class="chip find"><i data-icon="search"></i>Поиск</button>
+        <div class="relative years">
+          <button id="yearBtn" class="chip" aria-expanded="false"><i data-icon="calendar"></i><span id="range">Годы выпуска</span><i data-icon="down"></i></button>
+          <form id="yearForm" class="popover" hidden>
+            <strong>Год выпуска · 1980–2027</strong>
+            <div class="row"><input type="number" placeholder="От" aria-label="От" id="from" min="1980" max="2027"><input type="number" placeholder="До" aria-label="До" id="to" min="1980" max="2027"></div>
+            <div class="row"><button id="resetYears" type="button">Сбросить</button><button class="primary">Применить</button></div>
+          </form>
+        </div>
       </div>
     </div>
     <article id="hero">
@@ -68,7 +72,7 @@
     <div id="status" role="status" hidden></div>
   </section>
   <section id="ratings" hidden>
-    <div class="sectionHead"><h2>Наши оценки</h2><div class="row"><button id="addScore" class="primary"><i data-icon="plus"></i>Оценить фильм</button></div></div>
+    <div class="sectionHead"><h2>Наши оценки</h2><div class="row"><button id="addScore" class="primary"><i data-icon="search"></i>Найти и оценить</button></div></div>
     <p id="summary"></p>
     <small id="scoreStatus" role="status"></small>
     <div id="reviews"></div>
@@ -88,7 +92,10 @@
     <div class="queue">
       <div>
         <div id="lots"></div>
-        <a class="button chip" href="#pick"><i data-icon="plus"></i>Добавить из подбора</a>
+        <div class="lotTools">
+          <button class="chip find" id="findLot"><i data-icon="search"></i>Поиск</button>
+          <a class="button chip" href="#pick"><i data-icon="shuffle"></i>Добавить из подбора</a>
+        </div>
       </div>
       <aside>
         <h3>Розыгрыш в HeAuc</h3>

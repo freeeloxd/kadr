@@ -145,7 +145,7 @@ class Auction {
       }
       if(action==='add'){
         const title=movie.title.trim().replace(/\s+/g,' ')+(movie.year?' ('+movie.year+')':'');
-        if(this.state.lots.some(x=>x.movie?.id===movie.id||x.title.toLowerCase()===title.toLowerCase()))return;
+        if(this.state.lots.some(x=>(movie.id!=null&&x.movie?.id===movie.id)||x.title.toLowerCase()===title.toLowerCase()))return;
         if(this.state.lots.length>=24)throw new Error('В списке уже 24 варианта.');
         this.state.lots.unshift({title,movie,time:Date.now()});
         this.save();

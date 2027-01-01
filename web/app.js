@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const paths={
+ search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
  shuffle:'M3 6h2c6 0 7 12 13 12h3m-4-4 4 4-4 4M3 18h2c2 0 3-1 4.5-3.2M14 9c1.4-2 2.4-3 4-3h3m-4-4 4 4-4 4',
  wheel:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 2v20M2 12h20M5 5l14 14m0-14L5 19M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
  bookmark:'M6 3h12a1 1 0 0 1 1 1v17l-7-5-7 5V4a1 1 0 0 1 1-1Z',
@@ -51,7 +52,7 @@ const rnd=list=>list[Math.floor(Math.random()*list.length)];
 const offline=location.protocol==='file:';
 let hosted=offline,revision=0;
 const canonical=s=>s.trim().replace(/\s+/g,' ').toLowerCase();
-const contains=(lots,m)=>lots.some(x=>x.movie?.id===m.id||canonical(x.title)===canonical(full(m)));
+const contains=(lots,m)=>lots.some(x=>(m.id!=null&&x.movie?.id===m.id)||canonical(x.title).replace(/ё/g,'е')===canonical(full(m)).replace(/ё/g,'е'));
 const guestKey=()=> 'hepega.'+profile;
 const guestState=()=>read(guestKey(),{lots:[],winners:[]});
 const startHelp='Для связи с Hepega запусти сайт через npm start и открой http://127.0.0.1:4173.';
@@ -65,13 +66,14 @@ async function api(name,body){
 }
 function cover(movie,hero=false){
  const box=el('span',null,'back');
+ if(!movie.id){box.innerHTML=icon('movie');box.classList.add('noPoster');return box;}
  if(movie.art===0)box.style.backgroundImage='url(hero.jpg)';
  else if(Number.isInteger(movie.art)){
    const index=movie.art-1;
    box.classList.add('sheet');
    box.style.backgroundPosition=(index%3*50)+'% '+(Math.floor(index/3)*100/3)+'%';
  }else{
-   const url=movie.backdrop||movie.image;
+   const url=movie.backdrop||movie.image||'https://st.kp.yandex.net/images/film_big/'+movie.id+'.jpg';
    if(!url?.startsWith('https://'))return box;
    const img=el('img');img.src=url;img.alt='';
    img.onerror=()=>{if(movie.image && img.src!==movie.image){img.src=movie.image;}else img.remove();};
@@ -230,11 +232,11 @@ function info(m,winner){
  const title=winner?.title||full(m);
  const options=el('p','Ищем бесплатный просмотр…');
  const more=el('div');
- if(m){
+ if(m?.id){
    const art=el('div',null,'cover');art.append(cover(m));
-   more.append(art,el('p',[m.countries,m.genres].filter(Boolean).join(' · ')),el('p',m.desc));
+   more.append(art,el('p',[m.countries,m.genres].filter(Boolean).join(' · ')),el('p',m.desc||''));
  }
- const url=m?kpUrl(m):'https://www.kinopoisk.ru/index.php?kp_query='+encodeURIComponent(title);
+ const url=m?.id?kpUrl(m):'https://www.kinopoisk.ru/index.php?kp_query='+encodeURIComponent(title);
  modal(winner?'Победитель · '+title:title,more,options,link('Кинопоиск',url));
  if(winner?.proof?.startsWith('https://hepega.com/auc/draw/'))$('modal').append(link('Проверить в HeAuc',winner.proof));
  const rateButton=el('button','Оценить','primary');

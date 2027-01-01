@@ -14,7 +14,7 @@ const {chromium} = require('playwright');
 const cloud=process.env.KADR_CLOUD==='1'||process.env.RENDER==='true';
 const port=Number(cloud?process.env.PORT||10000:process.env.WEB_PORT||4173);
 const origin=cloud && process.env.RENDER_EXTERNAL_HOSTNAME?'https://'+process.env.RENDER_EXTERNAL_HOSTNAME:'http://127.0.0.1:'+port;
-const assets={'/theme.js':'theme.js','/ratings.js':'ratings.js','/ratings.css':'ratings.css','/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
+const assets={'/search.js':'search.js','/theme.js':'theme.js','/ratings.js':'ratings.js','/ratings.css':'ratings.css','/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',jpg:'image/jpeg'};
 const profiles = cloud ? {personal:null,friend:null} : {personal:new Auction('personal'),friend:new Auction('friend')};
 if(cloud)assets['/kadr-heauc.zip']='kadr-heauc.zip';
@@ -68,6 +68,8 @@ function readMovie(url) {
     req.on('error',reject);
   });
 }
+
+const searchMovies=require('./movie-search').createSearch(readMovie);
 
 async function pick(params) {
   if(!process.env.KP_TOKEN) throw new Error('Нет ключа');
@@ -142,6 +144,17 @@ async function handle(req,res) {
     catch(e){return e.status?json(e.status,{error:e.message}):json(502,{error:'Не удалось получить ответ HeAuc.'});}
   }
   if(cloud && route==='/api/auction')return json(400,{error:'Розыгрыш доступен только на сайте HeAuc.'});
+  if(route==='/api/search'){
+    const query=typeof input?.query==='string'?input.query.trim().replace(/\s+/g,' '):'';
+    if(!query||query.length>180)return json(400,{error:'Проверь название.'});
+    if(process.env.KP_TOKEN){
+      try{return json(200,{movies:await searchMovies(query)});}
+      catch(error){
+        if([403,429].includes(error.upstreamStatus))return json(503,{error:'Лимит каталога исчерпан. Доступны свои названия и сохранённые фильмы.'});
+      }
+    }
+    return json(503,{error:'Каталог недоступен. Можно выбрать сохранённый фильм или ввести свой.'});
+  }
   if(route==='/api/pick'){
     try{movieQuery(input);}catch{return json(400,{error:'Укажи годы с 1980 по 2027 и категорию.'});}
     try{return json(200,await pick(input));}catch(err){
@@ -164,7 +177,7 @@ async function handle(req,res) {
   }
   if(route==='/api/auction' && ['wheel','add','remove','clear'].includes(input?.action)){
     const {action,movie}=input;
-    if(action==='add' && (!Number.isSafeInteger(movie?.id) || typeof movie.title!=='string' || !movie.title.trim() ||
+    if(action==='add' && ((movie?.id!=null&&!Number.isSafeInteger(movie.id)) || typeof movie?.title!=='string' || !movie.title.trim() ||
         movie.title.length>250 || (movie.year && !validYear(movie.year))))return json(400,{error:'Некорректный лот'});
     try {
       if(action==='remove' && typeof input.title!=='string')return json(400,{error:'Укажи название.'});
