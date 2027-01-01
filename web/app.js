@@ -266,7 +266,12 @@ function menus(open){
 }
 $('yearBtn').onclick=()=>{displayFilters();menus($('yearForm').hidden?'yearForm':'');};
 $('profile').onclick=()=>menus($('profiles').hidden?'profiles':'');
-document.addEventListener('click',e=>{if(!e.target.closest('.relative'))menus();});
+function dismissMenus(e){
+ if($('yearForm').hidden&&$('profiles').hidden)return;
+ if(!e.target.closest('.popover, #yearBtn, #profile'))menus();
+}
+document.addEventListener('pointerdown',dismissMenus,true);
+document.addEventListener('click',dismissMenus);
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){menus();return;}
  if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.isComposing||
@@ -293,14 +298,30 @@ $('roll').onclick=roll;
 function link(label,url,cls='button'){
  const a=el('a',label,cls);a.href=url;a.rel='noopener noreferrer';a.target='_blank';a.insertAdjacentHTML('beforeend',icon('external'));return a;
 }
+const dialog=$('dialog');
 function modal(title,...children){
+ menus();
  const heading=el('h2',title);heading.id='modalHeading';
  $('modal').replaceChildren(heading,...children);
- $('dialog').scrollTop=0;
- if(!$('dialog').open)$('dialog').showModal();
+ dialog.scrollTop=0;
+ if(!dialog.open)dialog.showModal();
 }
-$('close').onclick=()=>$('dialog').close();
-$('dialog').onclick=e=>{if(e.target===$('dialog')&&!e.target.matches(':hover'))$('dialog').close();};
+$('close').onclick=()=>dialog.close();
+// Older browsers target the dialog itself for both its padding and its backdrop.
+if(dialog.closedBy!=='any'){
+ let pressedOutside=false;
+ function onBackdrop(e){
+   if(e.target!==dialog)return false;
+   const {left,right,top,bottom}=dialog.getBoundingClientRect();
+   return e.clientX<left||e.clientX>=right||e.clientY<top||e.clientY>=bottom;
+ }
+ dialog.onpointerdown=e=>{pressedOutside=e.button===0&&onBackdrop(e);};
+ dialog.onpointercancel=()=>{pressedOutside=false;};
+ dialog.onclick=e=>{
+   if(pressedOutside&&onBackdrop(e))dialog.close();
+   pressedOutside=false;
+ };
+}
 function info(m,winner){
  const title=winner?.title||full(m);
  const options=el('p','Ищем бесплатный просмотр…');

@@ -44,6 +44,52 @@ function startUi(memory=new Map(),protocol='file:'){
   return {nodes,run,memory,events};
 }
 
+test('Окна закрываются по фону, но не по отступам, содержимому или при выделении текста',()=>{
+ const {nodes:n}=startUi();
+ const d=n.dialog;
+ assert.match(source('index.html'),/<dialog [^>]*closedby="any"/);
+ // The simulated browser lacks native light dismissal, so exercise the fallback.
+ d.getBoundingClientRect=()=>({left:30,top:40,right:330,bottom:540});
+ const event=(clientX,clientY,target=d)=>({button:0,target,clientX,clientY});
+ const outside=event(15,100),padding=event(34,50),content=event(90,60,n.modal);
+ for(const [button,backdrop] of [[n.findFilm,outside],[n.rateFilm,event(50,20)],[n.about,event(365,80)],[n.setup,event(50,600)]]){
+   button.onclick();
+   for(const [down,up] of [[content,content],[padding,padding],[content,backdrop],[backdrop,padding]]){
+     d.onpointerdown(down);d.onclick(up);
+     assert.equal(d.open,true);
+   }
+   d.onpointerdown(backdrop);d.onpointercancel();d.onclick(backdrop);
+   assert.equal(d.open,true);
+   d.onpointerdown(backdrop);d.onclick(backdrop);
+   assert.equal(d.open,false);
+ }
+});
+test('Нажатие за пределами подтверждения не очищает список',async()=>{
+ const {nodes:n,run}=startUi();
+ await n.add.onclick();
+ n.clearLots.onclick();
+ n.dialog.getBoundingClientRect=()=>({left:40,top:60,right:260,bottom:340});
+ const outside={button:0,target:n.dialog,clientX:10,clientY:120};
+ n.dialog.onpointerdown(outside);n.dialog.onclick(outside);
+ assert.equal(n.dialog.open,false);
+ assert.equal(run('guestState().lots.length'),1);
+});
+test('Меню профиля и годов закрываются снаружи без применения фильтра',()=>{
+ const {nodes:n,events,run}=startUi();
+ const inside={target:{closest:()=>n.yearForm}},outside={target:{closest:()=>null}};
+ n.yearForm.hidden=n.profiles.hidden=true;
+ n.yearBtn.onclick();n.from.value='2014';
+ events.pointerdown(inside);events.click(inside);
+ assert.equal(n.yearForm.hidden,false);
+ events.pointerdown(outside);
+ assert.equal(n.yearForm.hidden,true);
+ assert.equal(n.yearBtn['aria-expanded'],'false');
+ assert.equal(run('filters.from'),null);
+ n.profile.onclick();assert.equal(n.profiles.hidden,false);
+ events.click(outside);assert.equal(n.profiles.hidden,true);
+ assert.equal(n.profile['aria-expanded'],'false');
+});
+
 test('Старт, выбор нескольких категорий, диапазон и повторный подбор без сети',async()=>{
  const {nodes:n,run}=startUi();
  assert.equal(n.title.textContent,'Бегущий по лезвию 2049');

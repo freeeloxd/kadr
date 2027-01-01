@@ -97,12 +97,17 @@ function createJournal(){
      button.append(art,title);button.onclick=()=>editor(m);reviews.append(button);
    }
  }
+ function hideTouch(){
+   $('dialog').querySelectorAll('.touchOpen').forEach(cell=>cell.classList.remove('touchOpen'));
+ }
+ $('dialog').addEventListener('pointerdown',e=>{
+   if(!e.target.closest('.halfScore'))hideTouch();
+ });
  function editor(m){
    const panel=el('div'),header=el('div','Наши оценки');
    panel.id='scoreEditor';header.append(el('small','из 10'));panel.append(header);
    const captions=[],buttons=[],average=el('strong'),help=el('p','Для половины балла наведи курсор или удерживай число. Повторный выбор снимает оценку. Баллы видны всем посетителям.');
    average.id='average';help.id='scoreHelp';
-   const hideTouch=()=>panel.querySelectorAll('.touchOpen').forEach(cell=>cell.classList.remove('touchOpen'));
    names.forEach((name,slot)=>{
      const row=el('div'),caption=el('span',name);
      captions.push(caption);row.append(caption);
@@ -121,7 +126,7 @@ function createJournal(){
        option(score+.5).classList.add('halfScore');
        let timer,held=false;
        whole.addEventListener('pointerdown',e=>{
-         held=false;hideTouch();
+         held=false;
          if(e.pointerType==='touch')timer=setTimeout(()=>{held=true;cell.classList.add('touchOpen');},380);
        });
        for(const event of ['pointerup','pointercancel','pointerleave'])whole.addEventListener(event,()=>clearTimeout(timer));
