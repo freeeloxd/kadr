@@ -9,7 +9,7 @@ WORKDIR /app
 ENV NODE_ENV=production KADR_CLOUD=1
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
-COPY server.js watch.js hepega.js ./
+COPY server.js watch.js hepega.js heauc-api.js scores.js ./
 COPY web ./web
 COPY --from=extension /kadr-heauc.zip ./web/kadr-heauc.zip
 USER node

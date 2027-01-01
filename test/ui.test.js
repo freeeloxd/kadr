@@ -8,11 +8,13 @@ const source=file=>fs.readFileSync(path.join(__dirname,'../web',file),'utf8');
 function startUi(){
   const nodes={};
   class Element {
-    constructor(tag){this.tagName=tag;this.children=[];this.style={};this.dataset={};this.classList={add(){},toggle(){}};this.value='';}
+    constructor(tag){this.tagName=tag;this.children=[];this.style={setProperty(){}};this.dataset={};this.classList={add(){},toggle(){}};this.value='';}
     append(...items){this.children.push(...items);}
     replaceChildren(...items){this.children=items;}
     setAttribute(name,value){this[name]=String(value);}
     insertAdjacentHTML(){}
+    addEventListener(){}
+    focus(){}
     querySelector(){return this.span??=new Element('span');}
     querySelectorAll(tag){return this.children.filter(n=>n.tagName===tag);}
     setCustomValidity(value){this.err=value;}
@@ -32,14 +34,14 @@ function startUi(){
     localStorage:{getItem:key=>memory.get(key)||null,setItem:(key,v)=>memory.set(key,v)}
   });
   const run=script=>vm.runInContext(script,context);
-  run(source('catalog.js'));run(source('app.js'));
+  run(source('catalog.js'));run(source('ratings.js'));run(source('app.js'));
   return {nodes,run,memory};
 }
 
 test('Старт, выбор нескольких категорий, диапазон и повторный подбор без сети',async()=>{
  const {nodes:n,run}=startUi();
  assert.equal(n.title.textContent,'Бегущий по лезвию 2049');
- assert.equal(n.recommend.children.length,5);
+ assert.equal(n.recommend,undefined);
  n.kinds.children[3].onclick();
  assert.equal(run('current.kind'),'anime');
  n.kinds.children[2].onclick();
@@ -54,16 +56,31 @@ test('Старт, выбор нескольких категорий, диапа
  assert.equal(n.roll.disabled,false);
  assert.equal(n.status.hidden,false);
 });
-test('Избранное, история с истечением срока и выбор отдельного профиля',()=>{
+test('Оценки пяти друзей независимы, повторный выбор убирает один балл, история живёт отдельно',()=>{
  const {nodes:n,run,memory}=startUi();
- n.bookmark.onclick();assert.equal(n.bookmark['aria-pressed'],'true');
- n.recommend.children[0].onclick();
+ n.rateFilm.onclick();
+ const rows=n.modal.children[1].children;
+ assert.equal(rows.length,6);
+ rows[1].children[7].children[1].onclick();
+ rows[2].children[10].children[0].onclick();
+ assert.deepEqual(JSON.parse(run('JSON.stringify(journal.votesFor(current))')),[7.5,10,null,null,null]);
+ rows[1].children[7].children[1].onclick();
+ assert.deepEqual(JSON.parse(run('JSON.stringify(journal.votesFor(current))')),[null,10,null,null,null]);
+ run('select(catalog[1])');
  assert.equal(run('historyItems.length'),1);
  run('historyItems[0].time=0;expire()');assert.equal(run('historyItems.length'),0);
- assert.equal(run('saved.length'),1);
+ assert.equal(JSON.parse(memory.get('kadr.ratings')).length,2);
  n.profiles.children[1].onclick();
  assert.equal(JSON.parse(memory.get('kadr.profile')),'friend');
  assert.equal(n.who.textContent,'Слава');
+});
+test('Диапазон лет с 1980 по 2027 включительно',()=>{
+ const {nodes:n,run}=startUi();
+ for(const [a,b] of [[1979,2027],[1980,2028],[0,2000],[1980.5,2020],[1980,2027]]){
+   n.from.value=String(a);n.to.value=String(b);n.yearForm.oninput();n.yearForm.onsubmit({preventDefault(){}});
+   assert.equal(Boolean(n.to.err),a!==1980||b!==2027);
+ }
+ assert.equal(run('filters.from'),1980);assert.equal(run('filters.to'),2027);
 });
 test('Отображение нового победителя после синхронизации',()=>{
  const {nodes:n,run}=startUi();
@@ -130,4 +147,12 @@ test('Выгрузка HeAuc добавляет вес 1 даже к назва�
  await n.export.onclick();
  assert.equal(n.modal.children[2].value,'Такси 2 1');
  assert.equal(n.modal.children[3].download,'kadr.txt');n.dialog.onclose();
+});
+
+test('История показывает победителя, а не случайные карточки, и позволяет его оценить',()=>{
+ const {run,nodes:n}=startUi();
+ run("remoteWins=[{id:'heauc:a',title:'Пример (2025)',time:100}];location.hash='#history';render()");
+ assert.equal(n.winners.children.length,1);
+ n.winners.children[0].children[1].onclick();
+ assert.equal(n.modal.children[0].textContent,'Пример (2025)');
 });

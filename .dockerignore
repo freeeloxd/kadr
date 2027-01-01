@@ -8,3 +8,5 @@
 
 !extension/
 !extension/**
+!heauc-api.js
+!scores.js

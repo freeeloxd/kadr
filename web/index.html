@@ -3,20 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Кадр — что смотрим?</title>
+  <title>не придумал — что смотрим?</title>
   <meta name="theme-color" content="#101012">
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='88'%3E🐷%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script defer src="catalog.js"></script>
+  <link rel="stylesheet" href="ratings.css">
+  <script defer src="ratings.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
 <header><div class="wrap bar">
-  <a class="brand" href="#pick" aria-label="Кадр, главная"><svg viewBox="0 0 42 38" width="38" height="36" fill="none" aria-hidden="true"><path d="M5 8v22M13 5v28" stroke="currentColor" stroke-width="4.7" stroke-linecap="round"/><path fill="currentColor" d="M19 5a3 3 0 0 1 4.7-2.5l16 13.8a3.6 3.6 0 0 1 0 5.4l-16 13.8A3 3 0 0 1 19 33Z"/></svg>Кадр</a>
+  <a class="brand" href="#pick" aria-label="не придумал, главная"><span aria-hidden="true">🐷</span>не придумал</a>
   <nav aria-label="Разделы">
     <a href="#pick"><i data-icon="shuffle"></i>Подбор</a>
     <a href="#wheel"><i data-icon="wheel"></i>Список<span id="count" hidden></span></a>
-    <a href="#saved"><i data-icon="bookmark"></i>Избранное</a>
+    <a href="#ratings"><i data-icon="star"></i>Оценки</a>
     <a href="#history"><i data-icon="history"></i>История</a>
   </nav>
   <div class="relative account">
@@ -33,15 +35,15 @@
       <div class="relative years">
         <button id="yearBtn" class="chip" aria-expanded="false"><i data-icon="calendar"></i><span id="range">Годы выпуска</span><i data-icon="down"></i></button>
         <form id="yearForm" class="popover" hidden>
-          <strong>Год выпуска</strong>
-          <div class="row"><input type="number" placeholder="От" aria-label="От" id="from" min="1874" max="2050"><input type="number" placeholder="До" aria-label="До" id="to" min="1874" max="2050"></div>
+          <strong>Год выпуска · 1980–2027</strong>
+          <div class="row"><input type="number" placeholder="От" aria-label="От" id="from" min="1980" max="2027"><input type="number" placeholder="До" aria-label="До" id="to" min="1980" max="2027"></div>
           <div class="row"><button id="resetYears" type="button">Сбросить</button><button class="primary">Применить</button></div>
         </form>
       </div>
     </div>
     <article id="hero">
       <div id="art"></div>
-      <button class="round" id="bookmark" aria-label="В избранное"><i data-icon="bookmark"></i></button>
+      <button class="round" id="rateFilm" title="Оценить фильм" aria-label="Оценить фильм"><i data-icon="star"></i></button>
       <div id="poster"></div>
       <div class="content">
         <div class="meta"><span id="rating"></span><span id="details"></span></div>
@@ -57,13 +59,21 @@
       </div>
     </article>
     <div id="status" role="status" hidden></div>
-    <section class="shelf">
-      <div class="sectionHead"><h2>Ещё варианты</h2><div class="row"><button id="back" class="round" aria-label="Назад"><i data-icon="left"></i></button><button id="next" class="round" aria-label="Вперёд"><i data-icon="right"></i></button></div></div>
-      <div id="recommend" class="grid"></div>
-    </section>
+  </section>
+  <section id="ratings" hidden>
+    <div class="sectionHead"><h2>Наши оценки</h2><div class="row"><button id="addScore" class="primary"><i data-icon="plus"></i>Оценить фильм</button></div></div>
+    <p id="summary"></p>
+    <small id="scoreStatus" role="status"></small>
+    <div id="reviews"></div>
   </section>
   <section id="library" hidden>
-    <div class="sectionHead"><h2 id="libraryTitle"></h2><button id="clear" class="chip"><i data-icon="trash"></i>Очистить</button></div>
+    <div class="sectionHead"><h2>История</h2><button class="chip" id="refresh"><i data-icon="history"></i>Обновить</button></div>
+    <div class="historyPanel">
+      <div class="row"><h3>Победители HeAuc</h3><a class="chip button connect" id="historyLogin" href="/auth/hepega?next=history" hidden>Подключить HeAuc</a></div>
+      <p id="historyStatus" role="status"></p>
+      <div id="winners"></div>
+    </div>
+    <div class="sectionHead"><h3>Недавний подбор</h3><button id="clear" class="chip"><i data-icon="trash"></i>Очистить</button></div>
     <div id="collection" class="grid"></div>
   </section>
   <section id="wheel" hidden>
@@ -76,15 +86,25 @@
       <aside>
         <h3>Розыгрыш в HeAuc</h3>
         <p id="explain"></p>
+        <a class="button connect" id="connect" href="/auth/hepega" hidden>Подключить HeAuc</a>
+        <button id="apiWheel" class="primary" hidden><i data-icon="wheel"></i>Колесо<i data-icon="external"></i></button>
         <button id="openWheel" class="primary"><i data-icon="wheel"></i>Колесо<i data-icon="external"></i></button>
+        <button class="plain" id="disconnect" hidden>Отключить HeAuc</button>
         <p id="connection" role="status"></p>
         <button class="plain" id="setup" hidden>Как включить автоперенос</button>
         <button class="plain" id="export" hidden>Скачать список для HeAuc</button>
       </aside>
     </div>
-    <div id="past" hidden><div class="sectionHead"><h3>Прошлые победители</h3></div><div id="winners"></div></div>
   </section>
 </main>
+<footer><div class="wrap">
+  <a href="#pick" class="footBrand"><span aria-hidden="true">🐷</span> не придумал</a>
+  <div class="footLinks">
+    <a href="https://hepega.com/auc" target="_blank" rel="noopener noreferrer"><i data-icon="wheel"></i>HeAuc</a>
+    <a href="https://www.kinopoisk.ru/" target="_blank" rel="noopener noreferrer"><i data-icon="movie"></i>Кинопоиск</a>
+    <a href="https://hepega.com/guides/heauc" target="_blank" rel="noopener noreferrer"><i data-icon="info"></i>Гид по HeAuc</a>
+  </div>
+</div></footer>
 <dialog id="dialog"><button class="round" aria-label="Закрыть" id="close"><i data-icon="x"></i></button><div id="modal"></div></dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>

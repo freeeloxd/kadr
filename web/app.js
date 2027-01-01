@@ -34,15 +34,18 @@ function notice(message){
  $('toast').textContent=message;$('toast').hidden=false;
  clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$('toast').hidden=true,5000);
 }
+const validYear=y=>Number.isInteger(y)&&y>=1980&&y<=2027;
 const profiles={personal:'Я',friend:'Слава'};
 const labels={movie:'Фильм',series:'Сериал',anime:'Аниме',cartoon:'Мультфильм'};
 let profile=read('profile','personal');
 let filters=read('filters',{selected:[],from:null,to:null});
+for(const key of ['from','to'])if(!validYear(filters[key]))filters[key]=null;
+if(filters.from>filters.to&&filters.to!==null)filters.from=filters.to=null;
 let ttl=5, current=catalog[0], saved=read('saved',[]), historyItems=read('history',[]);
-let auction={lots:[],winners:[]}, loaded=false, pending=false, busy=false, offset=0, generation=0, prefetch, retryFilters=false;
+let auction={lots:[],winners:[]}, loaded=false, pending=false, busy=false, generation=0, prefetch, retryFilters=false;
 const full=m=>m.title.trim().replace(/\s+/g,' ')+(m.year?' ('+m.year+')':'');
-const route=()=>['wheel','history','saved'].includes(location.hash.slice(1))?location.hash.slice(1):'pick';
-const matches=m=>(!filters.selected.length||filters.selected.includes(m.kind))&&(!filters.from||m.year>=filters.from)&&(!filters.to||m.year<=filters.to);
+const route=()=>location.hash==='#saved'?'ratings':['wheel','history','ratings'].includes(location.hash.slice(1))?location.hash.slice(1):'pick';
+const matches=m=>validYear(m.year)&&(!filters.selected.length||filters.selected.includes(m.kind))&&(!filters.from||m.year>=filters.from)&&(!filters.to||m.year<=filters.to);
 const allowed=()=>catalog.filter(matches);
 const rnd=list=>list[Math.floor(Math.random()*list.length)];
 const offline=location.protocol==='file:';
@@ -57,7 +60,7 @@ async function api(name,body){
  const r=await fetch('/api/'+name+'?profile='+profile,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
  if(!r.headers.get('content-type')?.includes('application/json'))throw new Error('Сервер не ответил. Повтори попытку чуть позже.');
  const result=await r.json();
- if(!r.ok)throw new Error(result.error||'Сервис недоступен');
+ if(!r.ok)throw Object.assign(new Error(result.error||'Сервис недоступен'),{status:r.status});
  return result;
 }
 function cover(movie,hero=false){
@@ -90,18 +93,7 @@ function tiles(target,list,empty){
    box.append(b);
  }
 }
-function recommend(){
- const rest=allowed().filter(m=>m.id!==current.id);
- const n=innerWidth<=735?4:innerWidth<=840?3:5;
- const list=rest.length?Array.from({length:Math.min(rest.length,n)},(_,i)=>rest[(i+offset%rest.length+rest.length)%rest.length]):[];
- tiles('recommend',list,'Других вариантов в локальной подборке нет. Измени фильтры или нажми «Random» для поиска в Кинопоиске.');
- $('back').disabled=$('next').disabled=rest.length<=n;
-}
 function updateButtons(){
- const liked=saved.some(m=>m.id===current.id);
- $('bookmark').setAttribute('aria-pressed',liked);
- $('bookmark').title=liked?'Убрать из избранного':'В избранное';
- $('bookmark').setAttribute('aria-label',$('bookmark').title);
  const added=contains(auction.lots,current);
  $('add').innerHTML=icon(added?'check':'plus')+(added?'Убрать из колеса':'В колесо');
  $('add').setAttribute('aria-pressed',added);
@@ -110,7 +102,7 @@ function updateButtons(){
  $('count').hidden=!auction.lots.length;$('count').textContent=auction.lots.length;
  $('clearLots').hidden=!auction.lots.length;
  for(const id of ['clearLots','profile'])$(id).disabled=pending;
- $('openWheel').disabled=pending||!loaded||auction.lots.length<2;
+ $('apiWheel').disabled=$('openWheel').disabled=pending||!loaded||auction.lots.length<2;
  $('roll').disabled=pending||busy;
 }
 function kpUrl(m){
@@ -137,7 +129,7 @@ function show(m){
  $('details').replaceChildren(...[m.year,labels[m.kind],m.duration].filter(Boolean).map(t=>el('span',t)));
  $('facts').textContent=[m.genres,m.countries].filter(Boolean).join('  ·  ');
  $('desc').textContent=m.desc;
- updateButtons();recommend();
+ updateButtons();journal.refresh();
 }
 function expire(){
  if(ttl>0)historyItems=historyItems.filter(m=>Date.now()-m.time<ttl*3600000);
@@ -148,7 +140,7 @@ function select(m){
  retryFilters=false;
  $('status').hidden=true;
  historyItems=[{...m,time:Date.now()},...historyItems.filter(x=>x.id!==m.id)].slice(0,100);
- expire();offset=0;show(m);
+ expire();show(m);
 }
 function askMovie(){
  const kind=rnd(filters.selected.length?filters.selected:Object.keys(types));
@@ -190,7 +182,7 @@ function displayFilters(){
  $('yearBtn').classList.toggle('selected',!!(from||to));
 }
 function changeFilters(){
- generation++;offset=0;prefetch=null;retryFilters=false;write('filters',filters);displayFilters();recommend();
+ generation++;prefetch=null;retryFilters=false;write('filters',filters);displayFilters();
  if(!matches(current)){
    const m=rnd(allowed());
    if(m)select(m);else if(busy)retryFilters=true;else roll();
@@ -218,20 +210,13 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')menus();});
 $('yearForm').oninput=()=>$('to').setCustomValidity('');
 $('yearForm').onsubmit=e=>{
  e.preventDefault();
- const from=Number($('from').value)||null,to=Number($('to').value)||null;
+ const from=$('from').value===''?null:Number($('from').value),to=$('to').value===''?null:Number($('to').value);
+ if([from,to].some(y=>y!==null&&!validYear(y))){$('to').setCustomValidity('Год должен быть от 1980 до 2027.');$('to').reportValidity();return;}
  if(from&&to&&from>to){$('to').setCustomValidity('Конечный год должен быть не раньше начального.');$('to').reportValidity();return;}
  filters.from=from;filters.to=to;menus();changeFilters();
 };
 $('resetYears').onclick=()=>{filters.from=filters.to=null;$('to').setCustomValidity('');menus();changeFilters();};
-$('bookmark').onclick=()=>{
- const liked=saved.some(x=>x.id===current.id);
- saved=liked?saved.filter(x=>x.id!==current.id):[current,...saved];
- write('saved',saved);updateButtons();notice(liked?'Удалено из избранного':'Добавлено в избранное');
-};
-$('back').onclick=()=>{offset--;recommend();};
-$('next').onclick=()=>{offset++;recommend();};
 $('roll').onclick=roll;
-window.addEventListener('resize',recommend);
 function link(label,url,cls='button'){
  const a=el('a',label,cls);a.href=url;a.rel='noopener noreferrer';a.target='_blank';a.insertAdjacentHTML('beforeend',icon('external'));return a;
 }
@@ -252,6 +237,8 @@ function info(m,winner){
  const url=m?kpUrl(m):'https://www.kinopoisk.ru/index.php?kp_query='+encodeURIComponent(title);
  modal(winner?'Победитель · '+title:title,more,options,link('Кинопоиск',url));
  if(winner?.proof?.startsWith('https://hepega.com/auc/draw/'))$('modal').append(link('Проверить в HeAuc',winner.proof));
+ const rateButton=el('button','Оценить','primary');
+ rateButton.onclick=()=>journal.editor(m||movieFromTitle(title));$('modal').append(rateButton);
  api('watch',{title}).then(result=>{
    if(result.url?.startsWith('https://'))options.replaceChildren(link(result.label,result.url,'link'));
    else options.textContent=result.message;
@@ -281,6 +268,96 @@ function exportLots(){
  modal('Лоты для своей вкладки HeAuc',el('p','Скачай файл или сохрани текст в kadr.txt. В Hepega выбери «Архив» → «Список лотов в .txt» → «Загрузить». Выбери файл и перейди в «Колесо».'),
    list,file,copy,link('Перейти на Hepega','https://hepega.com/auc','link'));
 }
+let heSession={connected:false,available:false},remoteWins=[],readingHistory=false,lastHistory=0;
+function movieFromTitle(raw){
+ const value=raw.trim(),m=value.match(/^(.+?)\s*\(((?:19|20)\d{2})\)$/);
+ return m?{title:m[1],year:Number(m[2])}:{title:value};
+}
+function movieFor(item){
+ if(item.movie)return item.movie;
+ const pool=[...auction.lots.map(x=>x.movie),...historyItems,...saved,current,...catalog];
+ return pool.find(m=>m&&canonical(full(m))===canonical(item.title))||movieFromTitle(item.title);
+}
+function winnerList(){
+ const legacy=auction.winners.filter(item=>!item.local);
+ return [...remoteWins,...legacy].sort((a,b)=>b.time-a.time);
+}
+function winnerMovies(){return winnerList().map(movieFor);}
+function drawHistory(){
+ const list=winnerList();
+ $('winners').replaceChildren();
+ $('refresh').hidden=!heSession.connected;
+ $('historyLogin').hidden=!heSession.available||heSession.connected;
+ $('historyStatus').textContent=readingHistory?'Загружаем результаты…':
+   heSession.connected?'После последнего выбывания заверши аукцион в HeAuc. Здесь появится победитель.':
+   heSession.available?'Подключи аккаунт, чтобы видеть победителей завершённых аукционов.':'Победители из связанного окна HeAuc появятся здесь.';
+ if(!list.length&&!readingHistory)$('winners').append(el('p','Результатов пока нет.','empty'));
+ for(const item of list){
+   const row=el('div',null,'historyEntry'),film=el('button',null,'winner');
+   const title=el('span',item.title),movie=movieFor(item);
+   title.append(el('small',new Date(item.time).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'})));
+   film.innerHTML=icon('trophy');film.append(title);
+   film.onclick=()=>info(movie.id?movie:null,item);
+   const rate=el('button','Оценить','chip');
+   rate.insertAdjacentHTML('afterbegin',icon('star'));rate.onclick=()=>journal.editor(movie);
+   row.append(film,rate);$('winners').append(row);
+ }
+}
+async function loadWinners(force=false){
+ if(!heSession.connected||readingHistory||(!force&&Date.now()-lastHistory<12000))return;
+ readingHistory=true;lastHistory=Date.now();drawHistory();
+ let message='';
+ try{
+   const result=await api('heauc/history',{});
+   if(heSession.connected)remoteWins=result.winners;
+ }catch(e){
+   if(e.status===401){heSession.connected=false;remoteWins=[];drawAuction();}
+   message=e.message;
+ }finally{
+   readingHistory=false;drawHistory();
+   if(message)$('historyStatus').textContent=message;
+ }
+}
+async function connectStatus(){
+ if(offline||!hosted)return;
+ try{
+   heSession=await api('heauc/status');
+   if(!heSession.connected)remoteWins=[];
+   drawAuction();drawHistory();
+   if(route()==='history')loadWinners(true);
+ }catch{$('connection').textContent='Не удалось проверить подключение HeAuc.';}
+}
+async function transferLots(acceptExtras=false){
+ if(pending||!heSession.connected||auction.lots.length<2)return;
+ const titles=auction.lots.map(x=>x.title);
+ pending=true;updateButtons();drawAuction();
+ $('connection').textContent='Проверяем список HeAuc…';
+ try{
+   const result=await api('heauc/lots',{titles,acceptExtras});
+   if(result.extras){
+     $('connection').textContent='В HeAuc есть другие лоты.';
+     confirmAction('В HeAuc уже есть лоты','Других лотов в аукционе — '+result.extras+'. Они тоже будут участвовать. Добавить недостающие фильмы?',()=>transferLots(true));
+     return;
+   }
+   if(!result.ok)throw new Error('HeAuc не подтвердил перенос.');
+   $('connection').textContent='Список передан. Переходим в HeAuc…';
+   location.assign('https://hepega.com/auc/wheel');
+ }catch(e){
+   if(e.status===401){heSession.connected=false;remoteWins=[];}
+   $('connection').textContent=e.message;
+ }finally{pending=false;updateButtons();drawAuction();}
+}
+$('apiWheel').onclick=()=>transferLots();
+$('refresh').onclick=()=>loadWinners(true);
+$('disconnect').onclick=async()=>{
+ try{
+   await api('heauc/logout',{});
+   heSession.connected=false;remoteWins=[];drawAuction();drawHistory();
+   $('connection').textContent='Аккаунт отключён в этом браузере.';
+ }catch(e){notice(e.message);}
+};
+window.addEventListener('pageshow',e=>{if(e.persisted)connectStatus();});
+setInterval(()=>{if(!document.hidden&&route()==='history')loadWinners();},30000);
 function drawAuction(){
  const n=auction.lots.length;
  $('lotsTitle').textContent='Список для HeAuc · '+n;
@@ -298,19 +375,17 @@ function drawAuction(){
    $('lots').append(row);
  }
  const ready=!!document.documentElement?.dataset.kadrBridge;
- $('setup').hidden=!hosted||ready||offline;
+ $('connect').hidden=!heSession.available||heSession.connected;
+ $('disconnect').hidden=$('apiWheel').hidden=!heSession.connected;
+ $('openWheel').hidden=heSession.connected||(heSession.available&&!ready);
+ $('setup').hidden=!hosted||ready||offline||heSession.connected;
  $('export').hidden=!n;
  $('explain').textContent=n<2?'Добавь минимум два варианта для розыгрыша.':
+    heSession.connected?'Все выбранные фильмы будут переданы в HeAuc. Включи «Выбывание», а после финала заверши аукцион.':
+    heSession.available&&!ready?'Подключи аккаунт HeAuc, чтобы передать фильмы и получить результаты.':
     !hosted?'«Колесо» откроет HeAuc в отдельном окне со всеми выбранными фильмами.':
     ready?'Список будет передан в HeAuc. Запусти розыгрыш в открывшейся вкладке.':
     'Для автоматического переноса установи расширение один раз. Без него передай список в HeAuc файлом TXT.';
- $('past').hidden=!auction.winners.length;
- $('winners').replaceChildren();
- for(const item of auction.winners){
-   const b=el('button',null,'winner');
-   b.innerHTML=icon('trophy');b.append(el('span',item.title),el('small',new Date(item.time).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})));
-   b.onclick=()=>info(item.movie,item);$('winners').append(b);
- }
 }
 function applyAuction(data){
  const before=auction.winners[0]?.id;
@@ -321,6 +396,7 @@ function applyAuction(data){
  if(changed){
    updateButtons();
    if(route()==='wheel')drawAuction();
+   if(route()==='history')drawHistory();
  }
  const winner=data.winners[0];
  if(winner&&winner.id!==before&&!initial&&!$('dialog').open)info(winner.movie,winner);
@@ -335,6 +411,7 @@ async function sync(){
    hosted=!!data.cloud;
    if(hosted)ttl=data.ttl;
    applyAuction(hosted?guestState():data);
+   if(initial&&hosted)connectStatus();
    if(initial || (ttl>0 && historyItems.some(m=>Date.now()-m.time>=ttl*3600000))){
      expire();if(route()==='history')render();
    }
@@ -345,14 +422,14 @@ function setup(){
  for(const step of ['Скачай ZIP и распакуй его в отдельную папку.',
    'Открой chrome://extensions и включи «Режим разработчика».',
    'Выбери «Загрузить распакованное расширение» и папку с manifest.json.',
-   'Обнови страницу «Кадра» и нажми «Колесо».']){
+   'Обнови страницу «не придумал» и нажми «Колесо».']){
    list.append(el('li',step));
  }
  const zip=el('a','Скачать расширение для Chrome','button primary');
  zip.href='/kadr-heauc.zip';zip.download='kadr-heauc.zip';
  const manual=el('button','Перенести через TXT','plain');
  manual.onclick=exportLots;
- modal('Перенос в HeAuc',el('p','Расширение передаёт названия и годы из «Кадра» в форму HeAuc после нажатия «Колесо». Для розыгрыша только из этого списка используй пустой аукцион.'),list,zip);
+ modal('Перенос в HeAuc',el('p','Расширение передаёт названия и годы из «не придумал» в форму HeAuc после нажатия «Колесо». Для розыгрыша только из этого списка используй пустой аукцион.'),list,zip);
  if(auction.lots.length)$('modal').append(manual);
 }
 $('setup').onclick=setup;
@@ -415,19 +492,28 @@ function switchProfile(key){
 }
 function render(){
  const name=route();
- $('pick').hidden=name!=='pick';$('wheel').hidden=name!=='wheel';$('library').hidden=!['history','saved'].includes(name);
+ $('pick').hidden=name!=='pick';$('wheel').hidden=name!=='wheel';$('library').hidden=name!=='history';
+ $('ratings').hidden=name!=='ratings';
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+name));
- if(name==='history'||name==='saved'){
-   const recent=name==='history';expire();
-   $('libraryTitle').textContent=recent?'История подбора':'Избранное';
-   $('clear').hidden=!recent||!historyItems.length;
-   tiles('collection',recent?historyItems:saved,recent?'Здесь будут последние варианты из подбора.':'Нажми на закладку в карточке, чтобы сохранить фильм.');
+ if(name==='history'){
+   expire();drawHistory();loadWinners();
+   $('clear').hidden=!historyItems.length;
+   tiles('collection',historyItems,'Здесь будут последние варианты из подбора.');
  }
+ if(name==='ratings'){journal.draw();journal.sync();}
  if(name==='wheel')drawAuction();
 }
-$('clear').onclick=()=>confirmAction('Очистить историю?','Избранное и результаты колеса сохранятся.',()=>{historyItems=[];write('history',[]);render();});
+$('clear').onclick=()=>confirmAction('Очистить недавний подбор?','Оценки и победители HeAuc сохранятся.',()=>{historyItems=[];write('history',[]);render();});
 window.addEventListener('hashchange',()=>{menus();render();window.scrollTo(0,0);});
+const journal=createJournal();
 displayFilters();show(allowed()[0]||catalog[0]);switchProfile(profile);render();
 if(!matches(current))roll();
+if(location.search){
+ const result=new URLSearchParams(location.search).get('heauc');
+ if(result){
+   notice(result==='connected'?'HeAuc подключён':'Не удалось подключить HeAuc. Проверь адрес возврата и разрешения.');
+   window.history.replaceState(null,'',location.pathname+location.hash);
+ }
+}
 setInterval(()=>{if(!document.hidden)sync();},2500);
-window.addEventListener('focus',sync);
+window.addEventListener('focus',()=>{sync();if(route()==='history')loadWinners();});

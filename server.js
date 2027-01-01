@@ -6,13 +6,15 @@ const https = require('node:https');
 const os = require('node:os');
 const fs = require('node:fs/promises');
 const {Auction} = require('./hepega');
+const heauc=require('./heauc-api');
+const {syncScores}=require('./scores');
 const {normalize,kinomigLinks,findWinnerWatchOptions} = require('./watch');
 const {chromium} = require('playwright');
 
 const cloud=process.env.KADR_CLOUD==='1'||process.env.RENDER==='true';
 const port=Number(cloud?process.env.PORT||10000:process.env.WEB_PORT||4173);
 const origin=cloud && process.env.RENDER_EXTERNAL_HOSTNAME?'https://'+process.env.RENDER_EXTERNAL_HOSTNAME:'http://127.0.0.1:'+port;
-const assets={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
+const assets={'/ratings.js':'ratings.js','/ratings.css':'ratings.css','/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',jpg:'image/jpeg'};
 const profiles = cloud ? {personal:null,friend:null} : {personal:new Auction('personal'),friend:new Auction('friend')};
 if(cloud)assets['/kadr-heauc.zip']='kadr-heauc.zip';
@@ -22,7 +24,7 @@ function allow(req,route) {
   const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket?.remoteAddress||'unknown';
   const minute=Math.floor(Date.now()/60000);
   const key=ip+'|'+route;
-  const limit=route==='/api/auction'?4:25;
+  const limit=route==='/api/ratings'?100:route==='/api/heauc/lots'?8:25;
   if(budgets.size>=5000) for(const [k,b] of budgets) if(b.minute!==minute)budgets.delete(k);
   if(!budgets.has(key) && budgets.size>=5000)return false;
   if(budgets.get(key)?.minute!==minute)budgets.set(key,{minute,used:0});
@@ -31,10 +33,10 @@ function allow(req,route) {
 const categories={movie:['movie'],series:['tv-series'],anime:['anime'],cartoon:['cartoon','animated-series']};
 const ttl=Number(process.env.CARD_TTL_HOURS||5);
 const region=process.env.WATCH_REGION || 'RU';
-const validYear=y=>Number.isInteger(y) && y>=1874 && y<=2050;
+const validYear=y=>Number.isInteger(y) && y>=1980 && y<=2027;
 const safeImage=value=>typeof value==='string' && /^https:\/\//.test(value) ? value : '';
 function movieQuery({kind,from,to}) {
-  if (!Object.hasOwn(categories,kind) || (from && !validYear(from)) || (to && !validYear(to)) ||
+  if (!Object.hasOwn(categories,kind) || (from!=null && !validYear(from)) || (to!=null && !validYear(to)) ||
       (from && to && from>to)) throw new Error('Проверь фильтры.');
   const endpoint=process.env.KP_API_URL;
   const url = new URL(!endpoint || endpoint==='https://api.kinopoisk.dev/v1.4/movie/random'
@@ -44,7 +46,7 @@ function movieQuery({kind,from,to}) {
   p.set('rating.kp','6-10');
   p.set('votes.kp','5000-10000000');
   for(const field of ['name','description','poster.url']) p.append('notNullFields',field);
-  if(from||to) p.set('year',from===to?String(from):[from||1874,to||2050].join('-'));
+  p.set('year',from!=null&&from===to?String(from):[from??1980,to??2027].join('-'));
   return url;
 }
 
@@ -70,7 +72,7 @@ function readMovie(url) {
 async function pick(params) {
   if(!process.env.KP_TOKEN) throw new Error('Нет ключа');
   const x=await readMovie(movieQuery(params));
-  if(!x.name || !x.id) throw new Error('Нет вариантов');
+  if(!x.name || !x.id || !validYear(x.year) || x.year<(params.from??1980) || x.year>(params.to??2027)) throw new Error('Нет вариантов');
   const names=list=>[...new Set((list||[]).map(v=>v.name).filter(Boolean))].join(', ');
   return {id:x.id,title:x.name.trim(),year:x.year,series:!!x.isSeries,kind:params.kind,rating:x.rating?.kp?.toFixed(1),
     genres:names(x.genres?.slice(0,3)),countries:names(x.countries),desc:(x.description||'').slice(0,1600),
@@ -107,6 +109,11 @@ async function handle(req,res) {
   res.setHeader('Referrer-Policy','same-origin');
   const url=new URL(req.url,origin);
   const route=url.pathname;
+  if(cloud && req.method==='GET' && ['/auth/hepega',heauc.callbackPath].includes(route)){
+    if(!allow(req,route))return json(429,{error:'Повтори через минуту.'});
+    return heauc.authorize(req,res,url,origin);
+  }
+  if(cloud && req.method==='GET' && route==='/api/heauc/status')return json(200,heauc.status(req));
   if(req.method==='GET' && Object.hasOwn(assets,route)){
     const name=assets[route];
     const bytes=await fs.readFile(path.join(__dirname,'web',name));
@@ -121,13 +128,22 @@ async function handle(req,res) {
   if(req.method!=='POST' || req.headers['content-type']!=='application/json' || !req.headers.origin) return json(404,{error:'Нет такой страницы'});
   let body='';
   req.setEncoding('utf8');
-  for await (const chunk of req){body+=chunk;if(body.length>12000)return json(413,{error:'Слишком большой запрос'});}
+  for await (const chunk of req){body+=chunk;if(body.length>(route==='/api/ratings'?550000:12000))return json(413,{error:'Слишком большой запрос'});}
   let input;
   try {input=JSON.parse(body);}catch{return json(400,{error:'Неверный запрос'});}
-  if(cloud && ['/api/pick','/api/watch','/api/auction'].includes(route) && !allow(req,route))
+  if(cloud && !allow(req,route))
     return json(429,{error:'Слишком много запросов. Повтори через минуту.'});
+  if(route==='/api/ratings'){
+    const result=syncScores(input);
+    return result?json(200,result):json(400,{error:'Проверь данные оценок.'});
+  }
+  if(cloud&&route.startsWith('/api/heauc/')){
+    try{return json(200,await heauc.run(req,res,route.slice('/api/heauc/'.length),input));}
+    catch(e){return e.status?json(e.status,{error:e.message}):json(502,{error:'Не удалось получить ответ HeAuc.'});}
+  }
   if(cloud && route==='/api/auction')return json(400,{error:'Розыгрыш доступен только на сайте HeAuc.'});
   if(route==='/api/pick'){
+    try{movieQuery(input);}catch{return json(400,{error:'Укажи годы с 1980 по 2027 и категорию.'});}
     try{return json(200,await pick(input));}catch(err){
       // Only expose known categories. Upstream errors can include credentials.
       const code=err.upstreamStatus;
@@ -164,7 +180,7 @@ async function handle(req,res) {
 
 if(require.main===module){
   const openSite=()=>{
-    console.log('Кадр доступен по адресу '+origin);
+    console.log('Сайт «не придумал» доступен по адресу '+origin);
     if(process.argv.includes('--open') && process.platform==='darwin'){
       execFile('/usr/bin/open',[origin],err=>{if(err)console.error('Открой адрес вручную в браузере.');});
     }
@@ -174,7 +190,7 @@ if(require.main===module){
     if(err.code==='EADDRINUSE' && process.argv.includes('--open')){
       try{
         const response=await fetch(origin,{signal:AbortSignal.timeout(2000),redirect:'error'});
-        if(response.ok && (await response.text()).includes('<title>Кадр — что смотрим?</title>'))return openSite();
+        if(response.ok && (await response.text()).includes('<title>не придумал — что смотрим?</title>'))return openSite();
       }catch{}
     }
     console.error(err.code==='EADDRINUSE'? 'Порт занят. Проверь '+origin+' или измени WEB_PORT в .env.' : 'Ошибка запуска сайта: '+err.code);
