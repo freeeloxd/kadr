@@ -71,9 +71,28 @@ function readMovie(url) {
 
 const searchMovies=require('./movie-search').createSearch(readMovie);
 
+// Keep the full catalog available on one in five movie and series draws.
+const excludeRussiaChance=0.8;
+async function randomMovie(params){
+  const url=movieQuery(params);
+  if((params.kind!=='movie' && params.kind!=='series') || Math.random()>=excludeRussiaChance){
+    return readMovie(url);
+  }
+  const filtered=new URL(url);
+  filtered.searchParams.append('countries.name','!Россия');
+  try{
+    const movie=await readMovie(filtered);
+    if(movie?.id)return movie;
+  }catch(error){
+    if(error.upstreamStatus!==404)throw error;
+  }
+  // A narrow year range can leave no matches. Keep the user's filters.
+  return readMovie(url);
+}
+
 async function pick(params) {
   if(!process.env.KP_TOKEN) throw new Error('Нет ключа');
-  const x=await readMovie(movieQuery(params));
+  const x=await randomMovie(params);
   if(!x.name || !x.id || !validYear(x.year) || x.year<(params.from??1980) || x.year>(params.to??2027)) throw new Error('Нет вариантов');
   const names=list=>[...new Set((list||[]).map(v=>v.name).filter(Boolean))].join(', ');
   return {id:x.id,title:x.name.trim(),year:x.year,series:!!x.isSeries,kind:params.kind,rating:x.rating?.kp?.toFixed(1),

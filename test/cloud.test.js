@@ -50,6 +50,40 @@ test('Подбор различает перенаправление и отка
     assert.doesNotMatch(r.body,/test-only-placeholder/);
   }
 });
+test('Random реже выбирает Россию только для фильмов и сериалов',async t=>{
+  const previous=process.env.KP_TOKEN;
+  process.env.KP_TOKEN='test-only-placeholder';
+  t.after(()=>{if(previous===undefined)delete process.env.KP_TOKEN;else process.env.KP_TOKEN=previous;});
+  const requests=[];
+  let draw=0,miss=false;
+  t.mock.method(Math,'random',()=>draw);
+  t.mock.method(require('node:https'),'get',(url,opts,reply)=>{
+    requests.push(url.searchParams);
+    const empty=miss && url.searchParams.has('countries.name');
+    const body=empty?{}:{id:123,name:'Фильм',year:2009};
+    reply(Object.assign(Readable.from([JSON.stringify(body)]),{statusCode:empty?404:200}));
+    return new (require('node:events').EventEmitter)();
+  });
+  for(const kind of ['movie','series','anime','cartoon']){
+    for(draw of [0,0.799,0.8,0.99]){
+      requests.length=0;
+      const result=await request('/api/pick',{kind,from:2008,to:2010});
+      assert.equal(result.status,200);
+      assert.equal(requests.length,1);
+      const filtered=['movie','series'].includes(kind)&&draw<0.8;
+      assert.deepEqual(requests[0].getAll('countries.name'),filtered?['!Россия']:[]);
+      assert.equal(requests[0].get('year'),'2008-2010');
+    }
+  }
+  requests.length=0;miss=true;draw=0;
+  const result=await request('/api/pick',{kind:'series',from:2009,to:2009});
+  assert.equal(result.status,200);
+  assert.deepEqual(requests.map(p=>p.get('countries.name')),['!Россия',null]);
+  for(const p of requests){
+    assert.equal(p.get('type'),'tv-series');
+    assert.equal(p.get('year'),'2009');
+  }
+});
 test('Список из 24 лотов передаётся одним файлом с точными названиями и весами',async()=>{
  const titles=Array.from({length:24},(_,i)=>'Фильм '+(i+1)+' (2025)');
  let rows=0,uploaded;
