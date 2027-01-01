@@ -1,14 +1,14 @@
-#ratings,#scoreEditor {
+:root {
  --friend-1:#a2dbff; --friend-2:#d7b1ff; --friend-3:#ffd48a; --friend-4:#aceba7; --friend-5:#ffadce;
 }
 #friends {display:flex; flex-wrap:wrap; gap:10px 20px; font-size:15px; font-weight:550}
-#friends span {display:flex; align-items:center; gap:7px}
-#friends span::before {content:""; width:8px; height:8px; border-radius:50%; background:var(--tone)}
-:is(#friends,.votes)>span:nth-child(1),#scoreEditor>div:nth-child(2) {--tone:var(--friend-1)}
-:is(#friends,.votes)>span:nth-child(2),#scoreEditor>div:nth-child(3) {--tone:var(--friend-2)}
-:is(#friends,.votes)>span:nth-child(3),#scoreEditor>div:nth-child(4) {--tone:var(--friend-3)}
-:is(#friends,.votes)>span:nth-child(4),#scoreEditor>div:nth-child(5) {--tone:var(--friend-4)}
-:is(#friends,.votes)>span:nth-child(5),#scoreEditor>div:nth-child(6) {--tone:var(--friend-5)}
+#friends a {display:flex; align-items:center; gap:7px}
+#friends a::before {content:""; width:8px; height:8px; border-radius:50%; background:var(--tone)}
+:is(#friends,.votes)>:is(a,span):nth-child(1),#scoreEditor>div:nth-child(2) {--tone:var(--friend-1)}
+:is(#friends,.votes)>:is(a,span):nth-child(2),#scoreEditor>div:nth-child(3) {--tone:var(--friend-2)}
+:is(#friends,.votes)>:is(a,span):nth-child(3),#scoreEditor>div:nth-child(4) {--tone:var(--friend-3)}
+:is(#friends,.votes)>:is(a,span):nth-child(4),#scoreEditor>div:nth-child(5) {--tone:var(--friend-4)}
+:is(#friends,.votes)>:is(a,span):nth-child(5),#scoreEditor>div:nth-child(6) {--tone:var(--friend-5)}
 #scoreStatus {display:block; min-height:22px; color:var(--muted); font-size:14px; margin:9px 0 24px}
 #reviews {display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr)); gap:18px}
 .review {
@@ -91,8 +91,8 @@
  #modal #scoreHelp {font-size:13px}
  #scoreEditor .scoreCell:nth-child(6) .halfScore {left:42%}
  #friends {gap:7px 12px; font-size:13px}
- #friends span {gap:5px}
- #friends span::before {width:6px; height:6px}
+ #friends a {gap:5px}
+ #friends a::before {width:6px; height:6px}
  #scoreStatus {font-size:13px; margin:7px 0 18px}
  #addScore {font-size:13px; padding:8px 12px; gap:6px; min-height:42px}
  #addScore svg {width:16px}

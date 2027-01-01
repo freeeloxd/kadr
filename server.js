@@ -14,7 +14,7 @@ const {chromium} = require('playwright');
 const cloud=process.env.KADR_CLOUD==='1'||process.env.RENDER==='true';
 const port=Number(cloud?process.env.PORT||10000:process.env.WEB_PORT||4173);
 const origin=cloud && process.env.RENDER_EXTERNAL_HOSTNAME?'https://'+process.env.RENDER_EXTERNAL_HOSTNAME:'http://127.0.0.1:'+port;
-const assets={'/search.js':'search.js','/theme.js':'theme.js','/ratings.js':'ratings.js','/ratings.css':'ratings.css','/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
+const assets={'/club.js':'club.js','/club.css':'club.css','/search.js':'search.js','/theme.js':'theme.js','/ratings.js':'ratings.js','/ratings.css':'ratings.css','/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
 const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',jpg:'image/jpeg'};
 const profiles = cloud ? {personal:null,friend:null} : {personal:new Auction('personal'),friend:new Auction('friend')};
 if(cloud)assets['/kadr-heauc.zip']='kadr-heauc.zip';
@@ -149,14 +149,14 @@ async function handle(req,res) {
   if(req.method!=='POST' || req.headers['content-type']!=='application/json' || !req.headers.origin) return json(404,{error:'Нет такой страницы'});
   let body='';
   req.setEncoding('utf8');
-  for await (const chunk of req){body+=chunk;if(body.length>(route==='/api/ratings'?550000:12000))return json(413,{error:'Слишком большой запрос'});}
+  for await (const chunk of req){body+=chunk;if(body.length>(route==='/api/ratings'?4000000:12000))return json(413,{error:'Слишком большой запрос'});}
   let input;
   try {input=JSON.parse(body);}catch{return json(400,{error:'Неверный запрос'});}
   if(cloud && !allow(req,route))
     return json(429,{error:'Слишком много запросов. Повтори через минуту.'});
   if(route==='/api/ratings'){
     const result=syncScores(input);
-    return result?json(200,result):json(400,{error:'Проверь данные оценок.'});
+    return result?json(200,result):json(400,{error:'Проверь данные журнала или его размер.'});
   }
   if(cloud&&route.startsWith('/api/heauc/')){
     try{return json(200,await heauc.run(req,res,route.slice('/api/heauc/'.length),input));}

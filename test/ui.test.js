@@ -34,12 +34,12 @@ function startUi(memory=new Map(),protocol='file:'){
   const context=vm.createContext({
     document:{documentElement:{dataset:{}},getElementById:id=>nodes[id],createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener:listen},
     window:{addEventListener:listen,scrollTo(){}},location:{protocol,hash:''},innerWidth:1280,
-    setTimeout(){},clearTimeout(){},setInterval(){},URL,Blob,
+    setTimeout(){},clearTimeout(){},setInterval(){},URL,Blob,crypto:require('node:crypto').webcrypto,TextEncoder,
     localStorage:{getItem:key=>memory.get(key)||null,setItem:(key,v)=>memory.set(key,v)}
   });
   const run=script=>vm.runInContext(script,context);
   run(source('theme.js'));
-  run(source('catalog.js'));run(source('ratings.js'));run(source('app.js'));run(source('search.js'));
+  run(source('catalog.js'));run(source('club.js'));run(source('ratings.js'));run(source('app.js'));run(source('search.js'));
   events.DOMContentLoaded();
   return {nodes,run,memory,events};
 }
@@ -352,4 +352,114 @@ test('Запоздавший ответ не меняет результаты �
  run("resolveSearch['Первый']({movies:[]})");
  await first;
  assert.equal(results.children[0].children[1].children[0].href,'https://www.kinopoisk.ru/film/112/');
+});
+
+test('Без повторов проверяет даже предзагруженное, оценки, недавние и победителей по названию',async()=>{
+ const {run,nodes:n,memory}=startUi();
+ await run('journal.ready');
+ run(`
+   journal.rate(catalog[1],0,9);
+   journal.markYear(catalog[2],2025);
+   remoteWins=[{title:"вО ВсЕ  тяжкие (2008)",time:1}];
+   historyItems=[{...catalog[4],time:Date.now()}];
+   prefetch=Promise.resolve({...catalog[1],title:"Другой перевод"});
+   const queue=[catalog[2],catalog[3],catalog[5],catalog[4]];
+   askMovie=async()=>queue.shift()
+ `);
+ await n.roll.onclick();
+ assert.equal(run('current.id===catalog[5].id'),true);
+ assert.equal(run('excluded(catalog[4])'),true);
+ assert.equal(run('excluded({title:"Унесенные призраками",year:2001})'),true);
+ assert.equal(run('excluded({title:"Унесенные призраками",year:2002})'),false);
+ n.noRepeats.onclick();
+ assert.equal(run('excluded(catalog[1])'),false);
+ const next=startUi(memory);
+ assert.equal(next.nodes.noRepeats['aria-pressed'],'false');
+ next.nodes.noRepeats.onclick();
+ assert.equal(next.run('excluded(catalog[1])'),true);
+ assert.equal(next.run('journal.watched(catalog[2])'),true);
+});
+test('Запасные карточки не возвращают просмотренное, ручной поиск остаётся доступен',async()=>{
+ const {run,nodes:n}=startUi();
+ await run('journal.ready');
+ run('for(const m of catalog.slice(1))journal.rate(m,1,7);');
+ await n.roll.onclick();
+ assert.equal(run('current.id===catalog[0].id'),true);
+ assert.match(n.status.textContent,/Без повторов/);
+ n.findFilm.onclick();
+ const [,form,,results]=n.modal.children;
+ form.children[0].value='Интерстеллар';form.children[0].oninput();
+ assert.equal(results.children.length,1);
+ assert.equal(results.children[0].children[2].children[0].disabled,false);
+ run('journal.rate(catalog[1],1,7)');
+ await n.roll.onclick();
+ assert.equal(run('current.id===catalog[1].id'),true);
+});
+test('Годовые итоги учитывают старые оценки, московский Новый год, ручную дату и исправления',()=>{
+ const at=Date.UTC(2023,11,31,21,5);
+ const record={at,slot:0,key:'фильм (1998)',movie:{year:1998,title:'Фильм'},score:7};
+ const {run,nodes:n,memory}=startUi(new Map([['kadr.ratings',JSON.stringify([record])]]));
+ assert.equal(run('journal.films()[0].year'),2024);
+ run(`const m=journal.films()[0].movie;
+   journal.rate(m,0,9.5);journal.rate(m,1,5.5);
+   journal.rate(catalog[1],1,6);journal.markYear(catalog[1],2024);
+   journal.markYear(catalog[2],2023);
+   const report=annual(journal.films(),2024,memberIds)`);
+ assert.equal(run('report.watched.length'),2);
+ assert.equal(run('report.ranked[0].score'),7.5);
+ assert.equal(run('report.spread'),4);
+ assert.equal(run('report.voters[0].slot'),1);
+ assert.equal(run('report.scores.length'),3);
+ run("location.hash='#year/2024';render()");
+ assert.equal(n.year.hidden,false);
+ assert.equal(n.year.children[0].children[1].value,'2024');
+ n.year.children[1].onclick();
+ assert.equal(n.modal.children[0].textContent,'Фильм (1998)');
+ const picker=n.modal.children[4].children[1];
+ picker.value='2023';picker.onchange();
+ const tab=startUi(memory);
+ assert.equal(tab.run('annual(journal.films(),2023,memberIds).watched.length'),2);
+ assert.equal(tab.run('annual(journal.films(),2024,memberIds).watched.length'),1);
+ tab.run("location.hash='#year/2023';render()");
+ assert.equal(tab.nodes.year.children[1].className,'bestFilm');
+});
+test('Профили всех пяти участников показывают личные оценки, а списки HeAuc не меняются',()=>{
+ const {run,nodes:n}=startUi();
+ run("journal.rate(catalog[0],0,6);journal.rate(catalog[1],0,9);journal.rate(catalog[1],3,10);location.hash='#members';render()");
+ const cards=n.members.children[1].children;
+ assert.equal(cards.length,5);
+ assert.equal(cards[0].children[2].children[1],'7,5');
+ assert.equal(cards[3].children[2].children[1],'10');
+ for(const [i,card] of cards.entries()){
+   assert.equal(card.href,n.friends.children[i].href);
+   run("location.hash="+JSON.stringify(card.href)+";render()");
+   assert.equal(n.members.children[1].children[1].children[0].textContent,n.friends.children[i].textContent);
+   assert.equal(run("profile"),"personal");
+ }
+});
+test('Обсуждения доступны без оценки, ввод выводится текстом, удалить можно из исходного браузера',async()=>{
+ const {run,nodes:n,memory}=startUi();
+ n.rateFilm.onclick();
+ const form=n.modal.children[5].children[1],field=form.children[0],author=form.children[1].children[0];
+ author.value='0';field.value='   ';field.oninput();
+ assert.equal(form.children[1].children[2].disabled,true);
+ field.value='  <b>Точно!</b>  ';field.oninput();
+ await form.onsubmit({preventDefault(){}});
+ assert.equal(field.value,'');
+ assert.equal(run('journal.watched(catalog[0])'),false);
+ assert.equal(run('journal.films()[0].comments[0].text'),'<b>Точно!</b>');
+ assert.equal(await run('journal.post(catalog[0],4,"х".repeat(501))'),false);
+ await run('journal.post(catalog[0],4,"Ещё мнение")');
+ const fresh=startUi(memory);
+ fresh.nodes.rateFilm.onclick();
+ const notes=fresh.nodes.modal.children[5].children[2].children;
+ assert.equal(notes.length,2);
+ assert.ok(notes.some(x=>x.children[1].textContent==='<b>Точно!</b>'));
+ const other=startUi(new Map([['kadr.comments',memory.get('kadr.comments')]]));
+ other.run('journal.removeNote(journal.films()[0].comments[0].id)');
+ assert.equal(other.run('journal.films()[0].comments.length'),2);
+ const actions=notes[0].children[0].children[2];
+ actions.children[0].onclick();actions.children[0].onclick();
+ assert.equal(fresh.run('journal.films()[0].comments.length'),1);
+ assert.equal(startUi(memory).run('journal.films()[0].comments.length'),1);
 });

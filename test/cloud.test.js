@@ -103,3 +103,27 @@ test('Список из 24 лотов передаётся одним файло
  assert.equal(uploaded.buffer.toString(),titles.map(t=>t+' 1').join('\n'));
 
 });
+
+test('Журнал синхронизирует годы и комментарии. Удаление подтверждается только авторским ключом',async()=>{
+ const {createHash,randomUUID}=require('node:crypto');
+ const proof=randomUUID(),id=createHash('sha256').update(proof).digest('hex');
+ const film={movie:{title:'Ёж',year:1995},key:'еж (1995)',at:1234};
+ const comment={...film,id,text:'Финал!',slot:2};
+ const send=async body=>request('/api/ratings',{items:[],...body});
+ const result=await send({comments:[comment],views:[{...film,year:2024}]});
+ assert.equal(result.status,200);
+ const snapshot=JSON.parse(result.body);
+ assert.equal(snapshot.comments[0].text,'Финал!');
+ assert.equal(snapshot.comments[0].proof,undefined);
+ assert.equal(snapshot.views[0].year,2024);
+ assert.deepEqual(JSON.parse((await request('/api/ratings',{version:snapshot.version})).body),{version:snapshot.version});
+ for(const bad of [{slot:9},{key:'Чужой фильм'},{id:'bad'},{text:'  '},{text:'x'.repeat(501)},{proof:'wrong'}]){
+   assert.equal((await send({comments:[{...comment,...bad}]})).status,400);
+ }
+ assert.equal((await send({views:[{...film,year:3000}]})).status,400);
+ assert.equal((await send({comments:[{id,proof}],views:[{at:1235,key:film.key,year:null}]})).status,200);
+ const again=JSON.parse((await send({comments:[comment],views:[{...film,year:2024}]})).body);
+ assert.notEqual(again.version,snapshot.version);
+ assert.equal(again.views[0].year,null);
+ assert.deepEqual(again.comments,[{id,proof}]);
+});

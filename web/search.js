@@ -26,7 +26,7 @@ function movieSearch(){
      img.src=m.image?.startsWith('https://')?m.image:fallback;art.append(img);
    }
    const title=m.id?link(m.title,kpUrl(m),'matchLink'):el('strong',m.title);
-   const meta=[m.year,labels[m.kind],m.rating?'КП '+m.rating:null,manual?'Своё название':null].filter(Boolean);
+   const meta=[m.year,labels[m.kind],m.rating?'КП '+m.rating:null,manual?'Своё название':null,journal.watched(m)?'Уже смотрели':null].filter(Boolean);
    caption.append(title,el('small',meta.join(' · ')));
    function update(){
      const added=contains(auction.lots,m);

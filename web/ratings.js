@@ -1,101 +1,235 @@
 'use strict';
 function createJournal(){
  const names=['Слава','Ваня','Глеб','Саня','Сандрик'];
- for(const name of names)$('friends').append(el('span',name));
- const keyFor=m=>canonical(full(m)).replace(/ё/g,'е');
+ names.forEach((name,slot)=>{
+   const a=el('a',name);a.href=profileLink(slot);$('friends').append(a);
+ });
  const entryId=x=>x.key+':'+x.slot;
- const records=new Map();
- let editing=null,sending=false,again=false;
- const all=()=>[...records.values()];
- function merge(items){
+ const records=new Map(),views=new Map(),comments=new Map();
+ const collections=[
+   {field:'items',storage:'ratings',map:records,id:entryId},
+   {field:'views',storage:'views',map:views,id:x=>x.key},
+   {field:'comments',storage:'comments',map:comments,id:x=>x.id}
+ ];
+ let editing=null,sending=false,again=false,version,dirty=true,cache=null;
+ const movieData=({title,year,id,kind,art,series})=>({title,year,id,kind,art,series});
+ function merge(collection,items){
+   const {map,id}=collection;
    let changed=false;
    for(const item of items){
-     const id=entryId(item),prev=records.get(id);
-     if(!prev||prev.at<item.at||(prev.at===item.at&&item.score==null&&prev.score!=null)){
-       records.set(id,item);
-       changed=true;
+     const key=id(item),prev=map.get(key);
+     if(!prev||(map===comments?item.proof&&!prev.proof:
+       prev.at<item.at||prev.at===item.at&&(item.score===null&&prev.score!=null||item.year===null&&prev.year!=null))){
+       map.set(key,item);changed=true;
      }
    }
+   if(changed)cache=null;
    return changed;
  }
- merge(read('ratings',[]));
+ function loadCopies(){
+   let changed=false;
+   for(const c of collections)if(merge(c,read(c.storage,[])))changed=true;
+   return changed;
+ }
+ loadCopies();
  function votesFor(m){
    return names.map((_,slot)=>records.get(keyFor(m)+':'+slot)?.score??null);
  }
- const mean=votes=>{
-   const values=votes.filter(n=>n!=null);
-   return values.length?(values.reduce((a,b)=>a+b,0)/values.length).toLocaleString('ru-RU',{maximumFractionDigits:2}):'—';
- };
+ const mean=votes=>formatScore(averageOf(votes));
  function tint(node,score){
    node.style.setProperty('--hue',String(138*(score-1)/9));
    node.classList.add('scoreTint');
  }
+ function films(){
+   if(cache)return cache;
+   const byKey=new Map();
+   function group(x){
+     let f=byKey.get(x.key);
+     if(!f){
+       f={key:x.key,movie:x.movie,at:0,first:Infinity,votes:votesFor(x.movie),comments:[]};
+       byKey.set(x.key,f);
+     }
+     if(!f.movie.id&&x.movie.id)f.movie=x.movie;
+     f.at=Math.max(f.at,x.at);
+     return f;
+   }
+   for(const x of records.values()){
+     if(x.score==null)continue;
+     const f=group(x);
+     f.first=Math.min(f.first,x.since||x.at);
+   }
+   for(const x of views.values())if(x.year)group(x).manual=x.year;
+   for(const x of comments.values())if(!x.proof)group(x).comments.push(x);
+   for(const f of byKey.values()){
+     f.year=f.manual||(f.first<Infinity?viewYear(f.first):null);
+     f.score=averageOf(f.votes);
+     f.comments.sort((a,b)=>b.at-a.at);
+   }
+   cache=[...byKey.values()].sort((a,b)=>b.at-a.at);
+   return cache;
+ }
+ const watched=m=>films().some(f=>f.year&&sameTitle(f.movie,m));
  function refresh(){
    $('rateFilm').setAttribute('aria-pressed',votesFor(current).some(v=>v!=null));
    if(editing&&$('dialog').open&&$('scoreEditor'))editing();
-   if(route()==='ratings')draw();
+   if(['ratings','members','year'].includes(route()))draw();
  }
  function persist(){
-   merge(read('ratings',[]));
-   write('ratings',all());refresh();
+   loadCopies();cache=null;
+   for(const c of collections)write(c.storage,[...c.map.values()]);
+   refresh();
+ }
+ function status(msg){
+   $('scoreStatus').textContent=msg;
+   const syncLabel=$('journalStatus');
+   if(syncLabel)syncLabel.textContent=msg;
  }
  async function sync(){
-   if(offline){$('scoreStatus').textContent='Оценки хранятся на устройстве.';return;}
-   if(sending){again=true;return;}
+   if(offline){status('Данные хранятся на устройстве.');return;}
+   if(sending){if(dirty)again=true;return;}
    sending=true;
    try{
-     const response=await api('ratings',{items:all()});
-     if(merge(response.items))persist();
-     $('scoreStatus').textContent='Оценки видны всем посетителям сайта.';
-   }catch{
-     $('scoreStatus').textContent='Оценки на устройстве. Повторяем подключение…';
+     if(version&&!dirty){
+       const check=await api('ratings',{version});
+       if(check.version===version)return;
+     }
+     const payload=Object.fromEntries(collections.map(c=>[c.field,[...c.map.values()]]));
+     dirty=false;
+     const response=await api('ratings',payload);
+     version=response.version;
+     let changed=false;
+     for(const c of collections)if(merge(c,response[c.field]||[]))changed=true;
+     if(changed)persist();
+     status('Оценки и комментарии видны всем посетителям сайта.');
+   }catch(error){
+     dirty=true;
+     status(error.status===400||error.status===413?'Не удалось сохранить журнал на сервере. Проверь размер данных.':'Данные на устройстве. Повторяем подключение…');
    }finally{
      sending=false;
      if(again){again=false;sync();}
    }
  }
+ function update(){
+   dirty=true;persist();return sync();
+ }
  function rate(m,slot,value){
    const key=keyFor(m);
    const prev=records.get(key+':'+slot);
    const at=Math.max(Date.now(),(prev?.at||0)+1);
-   const {title,year,id,kind,art,series}=m;
    const record={key,slot,at,score:prev?.score===value?null:value};
-   if(record.score!==null)record.movie={title,year,id,kind,art,series};
+   if(record.score!==null){
+     record.movie=movieData(m);
+     record.since=prev?.score!=null?prev.since||prev.at:at;
+   }
    records.set(entryId(record),record);
-   persist();sync();
+   return update();
+ }
+ function markYear(m,year){
+   const key=keyFor(m),at=Math.max(Date.now(),(views.get(key)?.at||0)+1);
+   views.set(key,year?{key,year,at,movie:movieData(m)}:{key,at,year:null});
+   return update();
+ }
+ async function post(m,slot,raw){
+   const text=raw.trim();
+   if(!text||text.length>500||!Number.isInteger(slot)||!names[slot])return false;
+   const proof=crypto.randomUUID();
+   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(proof));
+   const id=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+   if(!write('own.'+id,proof))return false;
+   comments.set(id,{key:keyFor(m),movie:movieData(m),slot,text,id,at:Date.now()});
+   write('commentAuthor',slot);
+   update();return true;
+ }
+ function removeNote(id){
+   const proof=read('own.'+id,null);
+   if(!proof||!comments.has(id))return;
+   comments.set(id,{id,proof});update();
  }
  function draw(){
-   const films=new Map();
-   for(const x of all().sort((a,b)=>b.at-a.at)){
-     if(x.score!=null&&!films.has(x.key))films.set(x.key,x.movie);
-   }
-   $('summary').textContent=String(films.size);
+   const list=films();
+   if(route()==='members')return drawMembers(list,names,editor);
+   if(route()==='year')return drawYear(list,names,editor);
+   $('summary').textContent=String(list.length);
    const reviews=$('reviews');reviews.replaceChildren();
-   if(!films.size){
+   if(!list.length){
      const latest=winnerMovies()[0]||historyItems[0]||current;
      const rate=el('button','Оценить «'+latest.title+'»','chip');
      rate.onclick=()=>editor(latest);
      reviews.append(emptyState('star','Пока нет оценок','Найди просмотренный фильм по названию или нажми звезду на его карточке.',rate));
    }
-   for(const m of films.values()){
-     const button=el('button',null,'review'),art=el('span',null,'cover'),title=el('span');
-     if(m.id){
-       const img=el('img');img.alt='';img.loading='lazy';
-       img.src='https://st.kp.yandex.net/images/film_big/'+m.id+'.jpg';
-       img.onerror=()=>art.replaceChildren(cover(m));art.append(img);
-     }else art.append(cover(m));
+   for(const f of list){
+     const {movie:m,votes,year}=f;
+     const button=el('button',null,'review'),art=clubCover(m),title=el('span');
      title.append(el('strong',m.title),el('small',[m.year,labels[m.kind]].filter(Boolean).join(' · ')));
-     const votes=votesFor(m),line=el('span',null,'votes');
+     const line=el('span',null,'votes');
      votes.forEach((v,i)=>{
        const tag=el('span',names[i]),value=el('b',v??'—');
        if(v!=null)tint(value,v);
        tag.append(value);line.append(tag);
      });
      const average=el('small',null,'average');
-     average.innerHTML=icon('star');average.append(mean(votes)+' из 10');
-     title.append(line,average);
+     average.innerHTML=icon('star');average.append(f.score!=null?mean(votes)+' из 10':year?'Просмотрено':'Без оценок');
+     const row=el('span',null,'reviewFoot'),count=el('small');
+     count.innerHTML=icon('chat');count.append(f.comments.length||'Обсудить');
+     row.append(average,count);
+     title.append(line,row);
      button.append(art,title);button.onclick=()=>editor(m);reviews.append(button);
    }
+ }
+
+ function discussion(m){
+   const box=el('div',null,'discussion'),heading=el('h3'),list=el('div',null,'thread');
+   const form=el('form'),author=el('select'),input=el('textarea'),send=el('button','Отправить','primary');
+   const hint=el('small'),controls=el('div',null,'noteControls');
+   author.setAttribute('aria-label','Автор комментария');author.required=true;
+   const blank=el('option','Кто пишет?');blank.value='';author.append(blank);
+   names.forEach((name,slot)=>{const option=el('option',name);option.value=String(slot);author.append(option);});
+   author.value=String(read('commentAuthor',''));
+   input.setAttribute('aria-label','Комментарий');input.placeholder='Что запомнилось?';input.rows=2;
+   input.maxLength=500;input.required=true;
+   hint.setAttribute('role','status');
+   function state(){
+     hint.textContent=input.value.length+' / 500';
+     send.disabled=!input.value.trim()||author.value==='';
+   }
+   input.oninput=author.onchange=state;state();
+   form.onsubmit=async e=>{
+     e.preventDefault();if(send.disabled)return;
+     send.disabled=author.disabled=input.disabled=true;
+     try{
+       if(!await post(m,Number(author.value),input.value))throw Error();
+       input.value='';state();
+     }catch{
+       hint.textContent='Не удалось сохранить комментарий.';send.disabled=false;
+     }finally{author.disabled=input.disabled=false;}
+   };
+   controls.append(author,hint,send);form.append(input,controls);
+   box.append(heading,form,list);
+   let last;
+   function render(notes){
+     const key=notes.map(n=>n.id).join();
+     if(key===last)return;
+     last=key;
+     heading.textContent='Комментарии'+(notes.length?' · '+notes.length:'');
+     list.replaceChildren();
+     for(const note of notes){
+       const row=el('div',null,'note'),head=el('div'),by=el('a',names[note.slot]);
+       by.href=profileLink(note.slot);setTone(row,note.slot);
+       head.append(by,el('small',new Date(note.at).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'})));
+       if(read('own.'+note.id,null)){
+         const remove=el('button',null,'round');remove.innerHTML=icon('trash');
+         remove.setAttribute('aria-label','Удалить свой комментарий');
+         remove.onclick=()=>{
+           const yes=el('button','Удалить','chip'),no=el('button','Отмена','chip');
+           yes.onclick=()=>removeNote(note.id);no.onclick=()=>actions.replaceChildren(remove);
+           actions.replaceChildren(yes,no);
+         };
+         const actions=el('span',null,'noteTools');actions.append(remove);head.append(actions);
+       }
+       row.append(head,el('p',note.text));list.append(row);
+     }
+   }
+   return {box,render};
  }
  function hideTouch(){
    $('dialog').querySelectorAll('.touchOpen').forEach(cell=>cell.classList.remove('touchOpen'));
@@ -105,8 +239,9 @@ function createJournal(){
  });
  function editor(m){
    const panel=el('div'),header=el('div','Наши оценки');
-   panel.id='scoreEditor';header.append(el('small','из 10'));panel.append(header);
-   const captions=[],buttons=[],average=el('strong'),help=el('p','Для половины балла наведи курсор или удерживай число. Повторный выбор снимает оценку. Баллы видны всем посетителям.');
+   const jump=el('button',null,'discussionJump');jump.append(glyph('chat'),'Комментарии',glyph('down'));
+   panel.id='scoreEditor';header.append(jump);panel.append(header);
+   const captions=[],buttons=[],average=el('strong'),help=el('p','Для половины балла наведи курсор или удерживай число. Повторный выбор снимает оценку.');
    average.id='average';help.id='scoreHelp';
    names.forEach((name,slot)=>{
      const row=el('div'),caption=el('span',name);
@@ -135,7 +270,26 @@ function createJournal(){
      }
      panel.append(row);
    });
+   const thread=discussion(m);
+   jump.onclick=()=>{
+     thread.box.scrollIntoView({block:'start',behavior:motionAllowed()?'smooth':'instant'});
+     thread.box.querySelector('textarea').focus({preventScroll:true});
+   };
+   const tools=el('div',null,'watchTools'),year=el('select'),label=el('label','Год просмотра');
+   year.id='watchedYear';label.htmlFor=year.id;
+   const auto=el('option','Не отмечен');auto.value='';year.append(auto);
+   for(let y=viewYear();y>=1980;y--){
+     const option=el('option',String(y));option.value=String(y);year.append(option);
+   }
+   year.onchange=()=>markYear(m,Number(year.value)||null);
+   tools.append(label,year);
+   const syncLabel=el('small',$('scoreStatus').textContent||'Оценки и комментарии видны всем посетителям сайта.');
+   syncLabel.id='journalStatus';syncLabel.setAttribute('role','status');
    editing=()=>{
+     const f=films().find(x=>x.key===keyFor(m));
+     auto.textContent=f?.score!=null?'Авто · '+viewYear(f.first):'Не отмечен';
+     year.value=f?.manual?String(f.manual):'';
+     thread.render(f?.comments||[]);
      const votes=votesFor(m);
      captions.forEach((node,i)=>{
        node.textContent=names[i];
@@ -148,11 +302,15 @@ function createJournal(){
      }
      average.textContent='Средняя оценка · '+mean(votes);
    };
-   modal(full(m),panel,help,average);
+   thread.box.append(syncLabel);
+   modal(full(m),panel,help,average,tools,thread.box);
    editing();sync();
  }
  $('rateFilm').onclick=()=>editor(current);
- window.addEventListener('storage',e=>{if(e.key==='kadr.ratings'&&merge(read('ratings',[])))refresh();});
- setInterval(()=>{if(!document.hidden&&(route()==='ratings'||$('dialog').open))sync();},12000);
- return {editor,draw,sync,refresh,rate,votesFor,movies:()=>all().filter(x=>x.score!=null).map(x=>x.movie)};
+
+ window.addEventListener('storage',e=>{
+   if(collections.some(c=>e.key==='kadr.'+c.storage)&&loadCopies()){dirty=true;refresh();}
+ });
+ setInterval(()=>{if(!document.hidden&&(['ratings','members','year','pick'].includes(route())||$('dialog').open))sync();},15000);
+ return {editor,draw,sync,refresh,rate,votesFor,watched,films,markYear,post,removeNote,movies:()=>films().map(f=>f.movie)};
 }

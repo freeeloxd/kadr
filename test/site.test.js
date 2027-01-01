@@ -13,7 +13,7 @@ async function request(url,body,headers={}){
   return res;
 }
 test('Веб-версия отдаёт только публичные файлы',async()=>{
-  for(const path of ['/','/styles.css','/app.js','/catalog.js','/grid.jpg','/hero.jpg','/ratings.css','/ratings.js','/theme.js','/search.js']){
+  for(const path of ['/','/styles.css','/app.js','/catalog.js','/grid.jpg','/hero.jpg','/ratings.css','/ratings.js','/theme.js','/search.js','/club.css','/club.js']){
     const res=await request(path);
     assert.equal(res.status,200);assert.ok(res.body.length>200);
     for(const key of ['DISCORD_TOKEN','KP_TOKEN','POINTAUC_TOKEN']){

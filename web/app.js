@@ -1,6 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const paths={
+ people:'M15 20v-1a6 6 0 0 0-12 0v1M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm4-3a4 4 0 0 1 0 7m0 3c3 0 5 2 5 5v1',
+ chat:'M3 5q0-2 2-2h14q2 0 2 2v10q0 2-2 2h-9l-6 4v-4q-1 0-1-2ZM8 8h8m-8 4h5',
  list:'M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3',
  download:'M4 16v4h16v-4M7 10l5 5 5-5M12 3v12',
  search:'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
@@ -83,9 +85,27 @@ if(filters.from>filters.to&&filters.to!==null)filters.from=filters.to=null;
 let ttl=5, current=catalog[0], saved=read('saved',[]), historyItems=read('history',[]);
 let auction={lots:[],winners:[]}, loaded=false, pending=false, busy=false, generation=0, prefetch, retryFilters=false;
 const full=m=>m.title.trim().replace(/\s+/g,' ')+(m.year?' ('+m.year+')':'');
-const route=()=>location.hash==='#saved'?'ratings':['wheel','history','ratings'].includes(location.hash.slice(1))?location.hash.slice(1):'pick';
+function route(){
+ const page=location.hash.slice(1).split('/')[0];
+ return page==='saved'?'ratings':['wheel','history','ratings','members','year'].includes(page)?page:'pick';
+}
 const matches=m=>validYear(m.year)&&(!filters.selected.length||filters.selected.includes(m.kind))&&(!filters.from||m.year>=filters.from)&&(!filters.to||m.year<=filters.to);
-const allowed=()=>catalog.filter(matches);
+let noRepeats=read('noRepeats',true)!==false;
+const allowed=()=>catalog.filter(m=>matches(m)&&!excluded(m));
+function excluded(m){
+ if(contains(auction.lots,m))return true;
+ return noRepeats&&(journal.watched(m)||historyItems.some(x=>sameTitle(x,m))||
+   winnerList().some(item=>sameTitle(item.movie||movieFromTitle(item.title),m)));
+}
+const eligible=m=>m&&!m.error&&m.id!==current.id&&matches(m)&&!excluded(m);
+function showRepeatSetting(){
+ $('noRepeats').setAttribute('aria-pressed',noRepeats);
+}
+$('noRepeats').onclick=()=>{
+ noRepeats=!noRepeats;write('noRepeats',noRepeats);showRepeatSetting();
+ $('status').hidden=true;
+ notice(noRepeats?'Пропускаем просмотренное, победителей и недавний подбор':'Снова показываем просмотренные и недавние фильмы');
+};
 const rnd=list=>list[Math.floor(Math.random()*list.length)];
 const offline=location.protocol==='file:';
 let hosted=offline,revision=0;
@@ -210,20 +230,21 @@ async function roll(){
  busy=true;updateButtons();$('roll').querySelector('span').textContent='Ищем…';
  const next=prefetch||askMovie();prefetch=null;
  try{
+   if(noRepeats)await journal.ready;
    let m=await next;
    if(id!==generation)return;
-   for(let i=0;i<3 && m && !m.error && (m.id===current.id||contains(auction.lots,m)||!matches(m));i++){
+   for(let i=0;i<3 && m && !m.error && !eligible(m);i++){
      m=await askMovie();
      if(id!==generation)return;
    }
    if(id!==generation)return;
-   if(m && !m.error && m.id!==current.id && !contains(auction.lots,m) && matches(m)){
+   if(eligible(m)){
      select(m);prefetch=askMovie();
    }else{
-     const options=allowed().filter(x=>x.id!==current.id&&!contains(auction.lots,x));
+     const options=allowed().filter(x=>x.id!==current.id);
      if(options.length)select(rnd(options));
      const reason=m?.error||'Кинопоиск не вернул новый вариант.';
-     $('status').textContent=reason+(options.length?' Показываем локальную подборку.':' В локальной подборке других вариантов по этим фильтрам нет.');
+     $('status').textContent=reason+(options.length?' Показываем локальную подборку.':noRepeats?' Новых вариантов нет. Расширь фильтры или отключи «Без повторов».':' В локальной подборке других вариантов по этим фильтрам нет.');
      $('status').hidden=false;
    }
  }finally{
@@ -240,7 +261,7 @@ function displayFilters(){
 }
 function changeFilters(){
  generation++;prefetch=null;retryFilters=false;write('filters',filters);displayFilters();
- if(!matches(current)){
+ if(!matches(current)||noRepeats&&journal.watched(current)){
    const m=rnd(allowed());
    if(m)select(m);else if(busy)retryFilters=true;else roll();
  }else $('status').hidden=true;
@@ -404,7 +425,7 @@ async function loadWinners(force=false){
  let message='';
  try{
    const result=await api('heauc/history',{});
-   if(heSession.connected)remoteWins=result.winners;
+   if(heSession.connected){remoteWins=result.winners;replaceInitial();}
  }catch(e){
    if(e.status===401){heSession.connected=false;remoteWins=[];drawAuction();}
    message=e.message;
@@ -419,7 +440,7 @@ async function connectStatus(){
    heSession=await api('heauc/status');
    if(!heSession.connected)remoteWins=[];
    drawAuction();drawHistory();
-   if(route()==='history')loadWinners(true);
+   if(heSession.connected)loadWinners(true);
  }catch{$('connection').textContent='Не удалось проверить подключение HeAuc.';}
 }
 function openWheelTab(){
@@ -521,6 +542,7 @@ function applyAuction(data){
    if(route()==='wheel')drawAuction();
    if(route()==='history')drawHistory();
    if(route()==='ratings')journal.draw();
+   if(initial||before!==auction.winners[0]?.id)replaceInitial();
  }
  const winner=data.winners[0];
  if(winner&&winner.id!==before&&!initial&&!$('dialog').open)info(winner.movie,winner);
@@ -619,7 +641,7 @@ function switchProfile(key){
 function render(){
  const name=route();
  $('pick').hidden=name!=='pick';$('wheel').hidden=name!=='wheel';$('library').hidden=name!=='history';
- $('ratings').hidden=name!=='ratings';
+ for(const id of ['ratings','members','year'])$(id).hidden=name!==id;
  document.querySelectorAll('nav a').forEach(a=>{
    const active=a.hash==='#'+name;
    a.classList.toggle('active',active);
@@ -630,14 +652,22 @@ function render(){
    $('clear').hidden=!historyItems.length;
    tiles('collection',historyItems);
  }
- if(name==='ratings'){journal.draw();journal.sync();}
+ if(['ratings','members','year'].includes(name)){journal.draw();journal.sync();}
  if(name==='wheel')drawAuction();
 }
 $('clear').onclick=()=>confirmAction('Очистить недавний подбор?','Оценки и победители HeAuc сохранятся.',()=>{historyItems=[];write('history',[]);render();});
-window.addEventListener('hashchange',()=>{menus();render();window.scrollTo(0,0);});
+window.addEventListener('hashchange',()=>{if(dialog.open)dialog.close();menus();render();window.scrollTo(0,0);});
 const journal=createJournal();
-displayFilters();show(allowed()[0]||catalog[0]);switchProfile(profile);render();
-if(!matches(current))roll();
+function replaceInitial(){
+ if(generation||busy||dialog.open||!excluded(current))return;
+ const first=allowed()[0];
+ if(first)show(first);
+ else if(route()==='pick')roll();
+}
+expire();displayFilters();showRepeatSetting();show(allowed()[0]||catalog[0]);
+journal.ready=journal.sync().then(replaceInitial);
+switchProfile(profile);render();
+if(!matches(current)&&route()==='pick')roll();
 if(location.search){
  const result=new URLSearchParams(location.search).get('heauc');
  if(result){
@@ -646,4 +676,4 @@ if(location.search){
  }
 }
 setInterval(()=>{if(!document.hidden)sync();},2500);
-window.addEventListener('focus',()=>{sync();if(route()==='history')loadWinners();});
+window.addEventListener('focus',()=>{sync();journal.sync();if(route()==='history'||route()==='pick')loadWinners();});

@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="styles.css">
   <script defer src="catalog.js"></script>
   <link rel="stylesheet" href="ratings.css">
+  <link rel="stylesheet" href="club.css">
+  <script defer src="club.js"></script>
   <script defer src="ratings.js"></script>
   <script defer src="app.js"></script>
   <script defer src="search.js"></script>
@@ -34,6 +36,8 @@
     <a href="#wheel"><i data-icon="list"></i>Список<span id="count" hidden></span></a>
     <a href="#ratings"><i data-icon="star"></i>Оценки</a>
     <a href="#history"><i data-icon="history"></i>История</a>
+    <a href="#members"><i data-icon="people"></i>Участники</a>
+    <a href="#year"><i data-icon="trophy"></i>Итоги</a>
   </nav>
   <div class="preferences">
     <div class="themes" role="group" aria-label="Тема оформления">
@@ -82,10 +86,13 @@
       </div>
     </article>
     <div id="status" role="status" hidden></div>
-    <div class="shortcuts">
+    <div class="pickFoot">
+      <button id="noRepeats" aria-pressed="true" title="Пропускать просмотренные фильмы, победителей HeAuc и недавние варианты"><span aria-hidden="true"></span>Без повторов</button>
+      <div class="shortcuts">
       <span><kbd>Пробел</kbd> Новый вариант</span>
       <span><kbd>A</kbd> Добавить или убрать</span>
       <span><kbd>/</kbd> Поиск</span>
+      </div>
     </div>
   </section>
   <section id="ratings" hidden>
@@ -96,6 +103,8 @@
     <small id="scoreStatus" role="status"></small>
     <div id="reviews"></div>
   </section>
+  <section id="members" hidden aria-label="Участники"></section>
+  <section id="year" hidden aria-label="Киноитоги года"></section>
   <section id="library" hidden>
     <div class="sectionHead"><h2>История</h2><button class="chip" id="refresh"><i data-icon="history"></i>Обновить</button></div>
     <div class="historyPanel">
