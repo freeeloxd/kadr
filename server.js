@@ -8,6 +8,7 @@ const fs = require('node:fs/promises');
 const {Auction} = require('./hepega');
 const heauc=require('./heauc-api');
 const {syncScores}=require('./scores');
+const {connectClub}=require('./club-store');
 const {normalize,kinomigLinks,findWinnerWatchOptions} = require('./watch');
 const {chromium} = require('playwright');
 // The Docker image includes this tiny clip. Never delay HTML for a CDN fetch
@@ -17,6 +18,18 @@ const embeddedOink = fs.readFile(path.join(__dirname, 'web', 'oink.mp3'))
   .catch(() => null);
 
 const cloud=process.env.KADR_CLOUD==='1'||process.env.RENDER==='true';
+const listeners=new Set();
+const club=cloud?connectClub(process.env.CLUB_REDIS_URL,version=>{
+  for(const client of listeners)client.write('data: '+version+'\n\n');
+}):null;
+function listenToClub(res){
+  if(listeners.size>=150){res.writeHead(503);return res.end();}
+  res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no'});
+  listeners.add(res);
+  res.write('retry: 4000\ndata: connected\n\n');
+  const pulse=setInterval(()=>res.write(': keep-alive\n\n'),25000);
+  res.on('close',()=>{clearInterval(pulse);listeners.delete(res);});
+}
 const port=Number(cloud?process.env.PORT||10000:process.env.WEB_PORT||4173);
 const origin=cloud && process.env.RENDER_EXTERNAL_HOSTNAME?'https://'+process.env.RENDER_EXTERNAL_HOSTNAME:'http://127.0.0.1:'+port;
 const assets={'/mascot.js':'mascot.js','/oink.mp3':'oink.mp3','/club.js':'club.js','/club.css':'club.css','/search.js':'search.js','/theme.js':'theme.js','/ratings.js':'ratings.js','/ratings.css':'ratings.css','/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
@@ -29,7 +42,7 @@ function allow(req,route) {
   const ip=req.headers['x-forwarded-for']?.split(',').pop().trim()||req.socket?.remoteAddress||'unknown';
   const minute=Math.floor(Date.now()/60000);
   const key=ip+'|'+route;
-  const limit=route==='/api/ratings'?100:route==='/api/heauc/lots'?8:25;
+  const limit=route==='/api/ratings'?240:route==='/api/club/list'?90:route==='/api/heauc/lots'?8:25;
   if(budgets.size>=5000) for(const [k,b] of budgets) if(b.minute!==minute)budgets.delete(k);
   if(!budgets.has(key) && budgets.size>=5000)return false;
   if(budgets.get(key)?.minute!==minute)budgets.set(key,{minute,used:0});
@@ -125,7 +138,12 @@ async function findLink(title) {
 
 async function handle(req,res) {
   const json=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(obj));};
-  if(req.url==='/healthz' && ['GET','HEAD'].includes(req.method))return json(200,{ok:true});
+  if(req.url==='/healthz' && ['GET','HEAD'].includes(req.method)){
+    if(club&&process.env.CLUB_REDIS_URL){
+      try{await club.read();}catch{return json(503,{ok:false});}
+    }
+    return json(200,{ok:true});
+  }
   const hosts=cloud?[new URL(origin).host]:['127.0.0.1:'+port,'localhost:'+port];
   const expected=cloud?origin:'http://'+req.headers.host;
   if (!hosts.includes(req.headers.host) || (req.headers.origin && req.headers.origin!==expected) ||
@@ -135,6 +153,7 @@ async function handle(req,res) {
   res.setHeader('Referrer-Policy','same-origin');
   const url=new URL(req.url,origin);
   const route=url.pathname;
+  if(cloud&&req.method==='GET'&&route==='/api/club/events')return listenToClub(res);
   if(cloud && req.method==='GET' && ['/auth/hepega',heauc.callbackPath].includes(route)){
     if(!allow(req,route))return json(429,{error:'Повтори через минуту.'});
     return heauc.authorize(req,res,url,origin);
@@ -158,17 +177,34 @@ async function handle(req,res) {
   if(req.method!=='POST' || req.headers['content-type']!=='application/json' || !req.headers.origin) return json(404,{error:'Нет такой страницы'});
   let body='';
   req.setEncoding('utf8');
-  for await (const chunk of req){body+=chunk;if(body.length>(route==='/api/ratings'?4000000:12000))return json(413,{error:'Слишком большой запрос'});}
+  for await (const chunk of req){body+=chunk;if(body.length>(route==='/api/ratings'?6000000:12000))return json(413,{error:'Слишком большой запрос'});}
   let input;
   try {input=JSON.parse(body);}catch{return json(400,{error:'Неверный запрос'});}
   if(cloud && !allow(req,route))
     return json(429,{error:'Слишком много запросов. Повтори через минуту.'});
-  if(route==='/api/ratings'){
-    const result=syncScores(input);
-    return result?json(200,result):json(400,{error:'Проверь данные журнала или его размер.'});
+  if(route==='/api/ratings'||(cloud&&route==='/api/club/list')){
+    try{
+      if(route==='/api/club/list'){
+        const {room,signature}=await club.edit(profile,input);
+        return json(200,{room,signature});
+      }
+      const result=cloud?await club.sync(input):syncScores(input);
+      return result?json(200,result):json(400,{error:'Проверь данные журнала или его размер.'});
+    }catch(error){
+      return error.status?json(error.status,{error:error.message}):json(503,{error:'Нет связи с общим журналом.'});
+    }
   }
   if(cloud&&route.startsWith('/api/heauc/')){
-    try{return json(200,await heauc.run(req,res,route.slice('/api/heauc/'.length),input));}
+    try{
+      const result=await heauc.run(req,res,route.slice('/api/heauc/'.length),input);
+      if(result.winners?.length){
+        try{
+          const {room,signature}=await club.winners(result.winners);
+          Object.assign(result,{room,signature});
+        }catch{result.syncError=true;}
+      }
+      return json(200,result);
+    }
     catch(e){return e.status?json(e.status,{error:e.message}):json(502,{error:'Не удалось получить ответ HeAuc.'});}
   }
   if(cloud && route==='/api/auction')return json(400,{error:'Розыгрыш доступен только на сайте HeAuc.'});
@@ -240,6 +276,7 @@ if(require.main===module){
   server.listen(port,cloud?'0.0.0.0':'127.0.0.1',openSite);
   for(const signal of ['SIGINT','SIGTERM']){
     process.once(signal,async()=>{
+      for(const client of listeners)client.end();
       server.close();
       await Promise.allSettled(Object.values(profiles).map(p=>p?.browser?.close()));
       process.exit(0);

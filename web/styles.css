@@ -236,6 +236,9 @@ h3 {font-size:clamp(20px,1.7vw,24px); letter-spacing:-.03em}
 .reel i {color:var(--accent); transform:rotate(22.5deg)}
 .reel .icon {width:86px; height:86px; stroke-width:.58}
 #explain {margin:12px auto 20px; max-width:42ch; text-wrap:pretty}
+#listNotice,#heaucNotice {font-size:14px; line-height:1.55; color:var(--muted); text-wrap:pretty}
+#listNotice {margin:0 0 20px}
+#heaucNotice {margin:0 auto 18px; max-width:39ch}
 .queue aside :is(.button,.primary) {width:100%; min-height:48px; margin-bottom:4px}
 .plain {font-size:14px; font-weight:500; color:var(--muted); background:transparent; min-height:38px; padding:7px 0}
 .plain:hover,.plain:hover:enabled {color:var(--accent); background:transparent}

@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const source=file=>fs.readFileSync(path.join(__dirname,'../web',file),'utf8');
 
-function startUi(memory=new Map(),protocol='file:'){
+function startUi(memory=new Map(),protocol='file:',network={}){
   const nodes={};
   class Element {
     constructor(tag){this.tagName=tag;this.children=[];this.style={setProperty(){}};this.dataset={};this.classList={add(){},toggle(){}};this.value='';}
@@ -35,7 +35,7 @@ function startUi(memory=new Map(),protocol='file:'){
     document:{documentElement:{dataset:{}},getElementById:id=>nodes[id],createElement:tag=>new Element(tag),querySelectorAll:()=>[],addEventListener:listen},
     window:{addEventListener:listen,scrollTo(){}},location:{protocol,hash:''},innerWidth:1280,
     setTimeout(){},clearTimeout(){},setInterval(){},URL,Blob,crypto:require('node:crypto').webcrypto,TextEncoder,
-    localStorage:{getItem:key=>memory.get(key)||null,setItem:(key,v)=>memory.set(key,v)}
+    ...network,localStorage:{getItem:key=>memory.get(key)||null,setItem:(key,v)=>memory.set(key,v)}
   });
   const run=script=>vm.runInContext(script,context);
   run(source('theme.js'));
@@ -155,7 +155,7 @@ test('Смена года во время запроса отбрасывает 
  assert.equal(run('current.title'),'Ответ 1992');
  assert.equal(run('historyItems.length'),1);
 });
-test('В облачном режиме списки изолированы по профилям в браузере',async()=>{
+test('В офлайн-режиме списки изолированы по профилям в браузере',async()=>{
  const {run}=startUi();
  await run("editList('add',current)");
  assert.equal(run('guestState().lots.length'),1);
@@ -504,4 +504,71 @@ test('Свинопоиск хрюкает при наведении и каса�
  assert.equal(animations.length,2);
  assert.match(source('index.html'),/<title>Свинопоиск/);
  assert.doesNotMatch(source('index.html'),/не придумал/);
+});
+
+test('Два независимых браузера видят оценки, обсуждения, победителей и списки, но подбирают отдельно',async()=>{
+ const clients=new Set();
+ const {createClub}=require('../club-store');
+ const club=createClub(null,version=>{
+   for(const c of clients)c.onmessage({data:version});
+ });
+ class EventSource {
+   constructor(){clients.add(this);}
+   close(){clients.delete(this);}
+ }
+ const network={EventSource,fetch:async(url,params)=>{
+   const {pathname,searchParams}=new URL(url,'https://test.local');
+   const body=params.body&&JSON.parse(params.body);
+   if(pathname==='/api/status')return Response.json({cloud:true,ttl:4});
+   if(pathname==='/api/heauc/status')return Response.json({available:true,connected:false});
+   if(pathname==='/api/ratings')return Response.json(await club.sync(body));
+   if(pathname==='/api/club/list')return Response.json(await club.edit(searchParams.get('profile'),body));
+   throw Error('Unexpected request '+pathname);
+ }};
+ const flush=()=>new Promise(resolve=>setImmediate(resolve));
+ const open=()=>startUi(new Map(),'https:',network);
+ const a=open(),b=open();
+ await flush();
+ assert.equal(clients.size,2);
+ assert.equal(a.run('loaded'),true);
+ b.run("location.hash='#ratings';render()");
+ const current=b.run('current.id');
+ a.run('select(catalog[3])');
+ await flush();
+ assert.equal(b.run('current.id'),current);
+ assert.equal(b.run('historyItems.length'),0);
+ await Promise.all([a.run('journal.rate(catalog[1],0,9)'),b.run('journal.rate(catalog[1],1,8.5)')]);
+ await flush();
+ assert.equal(b.nodes.summary.textContent,'1');
+ for(const ui of [a,b])assert.deepEqual(Array.from(ui.run('journal.votesFor(catalog[1])')),[9,8.5,null,null,null]);
+ await a.run('journal.post(catalog[1],0,"Вот это финал")');
+ await flush();
+ assert.equal(b.run('journal.films()[0].comments[0].text'),'Вот это финал');
+ assert.equal([...b.memory.keys()].some(k=>k.startsWith('kadr.own.')),false);
+ await b.run('journal.markYear(catalog[1],2025)');
+ await flush();
+ assert.equal(a.run('journal.films()[0].year'),2025);
+ b.run("location.hash='#history';render()");
+ await club.winners([{id:'heauc:a',title:'Пример (2001)',live:true}]);
+ await flush();
+ assert.equal(b.nodes.winners.children.length,1);
+ assert.equal(b.run('heSession.connected'),false);
+ await club.winners([{id:'heauc:a',title:'Пример (2001)',time:1000}]);
+ await flush();
+ assert.equal(a.run('winnerList().length'),1);
+ assert.equal(a.run('winnerList()[0].time'),1000);
+ await a.run("editList('add',catalog[2])");
+ await flush();
+ assert.equal(b.run('auction.lots[0].movie.id'),a.run('catalog[2].id'));
+ await b.run("editList('remove',auction.lots[0].title)");
+ await flush();
+ assert.equal(a.run('auction.lots.length'),0);
+ a.run('journal.removeNote(journal.films()[0].comments[0].id)');
+ await flush();
+ assert.equal(b.run('journal.films()[0].comments.length'),0);
+ const fresh=open();
+ await flush();
+ assert.equal(fresh.run('winnerList().length'),1);
+ assert.equal(fresh.run('journal.films()[0].score'),8.75);
+ assert.equal(fresh.run('historyItems.length'),0);
 });

@@ -127,3 +127,22 @@ test('Журнал синхронизирует годы и комментари
  assert.equal(again.views[0].year,null);
  assert.deepEqual(again.comments,[{id,proof}]);
 });
+
+test('Уведомления о победе приходят гостям, сессия владельца не передаётся',async t=>{
+ const api=require('../heauc-api');
+ const listener=new (require('node:events').EventEmitter)(),messages=[];
+ listener.setHeader=()=>{};
+ listener.writeHead=status=>assert.equal(status,200);
+ listener.write=msg=>messages.push(msg);
+ t.after(()=>listener.emit('close'));
+ await handle({headers:{host:process.env.RENDER_EXTERNAL_HOSTNAME},method:'GET',url:'/api/club/events'},listener);
+ const winner={id:'heauc:result',title:'Общий победитель',time:1200};
+ t.mock.method(api,'run',async()=>({winners:[{...winner,secret:'only-in-owner-response'}]}));
+ const own=await request('/api/heauc/history',{});
+ assert.equal(own.status,200);
+ const guest=JSON.parse((await request('/api/ratings',{items:[]})).body);
+ assert.deepEqual(guest.room.winners,[winner]);
+ assert.equal(JSON.stringify(guest).includes('only-in-owner-response'),false);
+ assert.equal(messages.length,2);
+ assert.equal(messages[1],'data: '+guest.version+'\n\n');
+});

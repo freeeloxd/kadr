@@ -1,10 +1,7 @@
 'use strict';
 const {createHash,randomUUID}=require('node:crypto');
-// Browsers retain replicas across Render restarts. A new process has a new
-// version, so even an idle tab knows when to resend its copy.
 const limits={items:3000,views:1000,comments:1500};
-let journal={items:new Map(),views:new Map(),comments:new Map()};
-let version=randomUUID();
+const emptyScores=()=>({version:randomUUID(),items:[],views:[],comments:[]});
 const validTime=at=>Number.isSafeInteger(at)&&at>0&&at<=Date.now()+300000;
 const validSlot=slot=>Number.isInteger(slot)&&slot>=0&&slot<5;
 
@@ -48,19 +45,19 @@ function parse(entry,kind){
   return {key,slot,at,score,movie,since:validTime(since)&&since<=at?since:at};
 }
 
-function syncScores(input){
-  if(typeof input?.version==='string'&&input.items===undefined)return {version};
+function mergeScores(journal,input){
   if(!Array.isArray(input?.items))return;
   const next={};
   let changed=false;
   for(const kind of Object.keys(limits)){
     const list=input[kind]===undefined?[]:input[kind];
     if(!Array.isArray(list)||list.length>limits[kind])return;
-    const records=next[kind]=new Map(journal[kind]);
+    const keyOf=x=>kind==='items'?x.key+':'+x.slot:kind==='views'?x.key:x.id;
+    const records=next[kind]=new Map(journal[kind].map(x=>[keyOf(x),x]));
     for(const raw of list){
       const entry=parse(raw,kind);
       if(!entry)return;
-      const id=kind==='items'?entry.key+':'+entry.slot:kind==='views'?entry.key:entry.id;
+      const id=keyOf(entry);
       const prev=records.get(id);
       // Comments are immutable. Only the browser with the original proof
       // can issue a deletion, which outlives all stale replicas.
@@ -74,7 +71,14 @@ function syncScores(input){
     }
     if(records.size>limits[kind])return;
   }
-  if(changed){journal=next;version=randomUUID();}
-  return {version,items:[...journal.items.values()],views:[...journal.views.values()],comments:[...journal.comments.values()]};
+  if(!changed)return journal;
+  return {...journal,version:randomUUID(),items:[...next.items.values()],views:[...next.views.values()],comments:[...next.comments.values()]};
 }
-module.exports={syncScores};
+let local=emptyScores();
+function syncScores(input){
+  if(typeof input?.version==='string'&&input.items===undefined)return {version:local.version};
+  const result=mergeScores(local,input);
+  if(result)local=result;
+  return result;
+}
+module.exports={syncScores,mergeScores,emptyScores,parseMovie};

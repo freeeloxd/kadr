@@ -11,7 +11,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY web/oink-source.js ./web/
 RUN node web/oink-source.js
-COPY server.js movie-search.js watch.js hepega.js heauc-api.js scores.js ./
+COPY server.js movie-search.js watch.js hepega.js heauc-api.js scores.js club-store.js ./
 COPY web ./web
 COPY --from=extension /kadr-heauc.zip ./web/kadr-heauc.zip
 USER node

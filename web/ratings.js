@@ -13,12 +13,13 @@ function createJournal(){
  ];
  let editing=null,sending=false,again=false,version,dirty=true,cache=null;
  const movieData=({title,year,id,kind,art,series})=>({title,year,id,kind,art,series});
- function merge(collection,items){
+ function merge(collection,items,authoritative=false){
    const {map,id}=collection;
    let changed=false;
    for(const item of items){
      const key=id(item),prev=map.get(key);
-     if(!prev||(map===comments?item.proof&&!prev.proof:
+     if(!prev||authoritative&&prev.at===item.at&&JSON.stringify(item)!==JSON.stringify(prev)||
+       (map===comments?item.proof&&!prev.proof:
        prev.at<item.at||prev.at===item.at&&(item.score===null&&prev.score!=null||item.year===null&&prev.year!=null))){
        map.set(key,item);changed=true;
      }
@@ -86,19 +87,24 @@ function createJournal(){
  }
  async function sync(){
    if(offline){status('Данные хранятся на устройстве.');return;}
-   if(sending){if(dirty)again=true;return;}
+   if(sending){again=true;return;}
    sending=true;
    try{
      if(version&&!dirty){
        const check=await api('ratings',{version});
        if(check.version===version)return;
      }
-     const payload=Object.fromEntries(collections.map(c=>[c.field,[...c.map.values()]]));
+     const payload={...roomPayload(),...Object.fromEntries(collections.map(c=>[c.field,[...c.map.values()]]))};
      dirty=false;
      const response=await api('ratings',payload);
      version=response.version;
+     if(response.room){
+       if(payload.legacy)write('listsImported',true);
+       receiveRoom(response);
+       subscribe();
+     }
      let changed=false;
-     for(const c of collections)if(merge(c,response[c.field]||[]))changed=true;
+     for(const c of collections)if(merge(c,response[c.field]||[],!dirty))changed=true;
      if(changed)persist();
      status('Оценки и комментарии видны всем посетителям сайта.');
    }catch(error){
@@ -311,6 +317,20 @@ function createJournal(){
  window.addEventListener('storage',e=>{
    if(collections.some(c=>e.key==='kadr.'+c.storage)&&loadCopies()){dirty=true;refresh();}
  });
- setInterval(()=>{if(!document.hidden&&(['ratings','members','year','pick'].includes(route())||$('dialog').open))sync();},15000);
+ let stream;
+ function subscribe(){
+   if(stream||document.hidden||typeof EventSource!=='function')return;
+   stream=new EventSource('/api/club/events');
+   stream.onmessage=event=>{if(event.data!==version&&!document.hidden)sync();};
+ }
+ function disconnect(){stream?.close();stream=null;}
+ document.addEventListener('visibilitychange',()=>{
+   if(document.hidden)disconnect();
+   else if(!offline){if(clubCopy)subscribe();sync();}
+ });
+ window.addEventListener('pagehide',disconnect);
+ window.addEventListener('pageshow',event=>{if(event.persisted&&!offline){if(clubCopy)subscribe();sync();}});
+ window.addEventListener('online',()=>sync());
+ setInterval(()=>{if(!document.hidden&&!offline)sync();},15000);
  return {editor,draw,sync,refresh,rate,votesFor,watched,films,markYear,post,removeNote,movies:()=>films().map(f=>f.movie)};
 }

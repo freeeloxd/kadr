@@ -52,7 +52,7 @@
     </div>
     <div class="relative account">
       <button id="profile" aria-expanded="false" aria-controls="profiles"><span id="avatar" aria-hidden="true"></span><span id="who"></span><i data-icon="down"></i></button>
-      <div id="profiles" class="popover" hidden><small>Мои списки</small>
+      <div id="profiles" class="popover" hidden><small id="listLabel">Мои списки</small>
         <button data-profile="personal">Я</button><button data-profile="friend">Слава</button>
       </div>
     </div>
@@ -121,11 +121,12 @@
       </div>
       <div id="winners"></div>
     </div>
-    <div class="sectionHead"><h3>Недавний подбор</h3><button id="clear" class="chip"><i data-icon="trash"></i>Очистить</button></div>
+    <div class="sectionHead"><h3>Мой недавний подбор</h3><button id="clear" class="chip"><i data-icon="trash"></i>Очистить</button></div>
     <div id="collection" class="grid"></div>
   </section>
   <section id="wheel" hidden>
     <div class="sectionHead"><h2>Список для HeAuc <span class="counter" id="lotsTitle"></span></h2><button class="chip" id="clearLots"><i data-icon="trash"></i>Очистить</button></div>
+    <p id="listNotice" hidden></p>
     <div class="queue">
       <div class="queueList">
         <div id="lots"></div>
@@ -138,6 +139,7 @@
         <div class="reel" aria-hidden="true"><i data-icon="wheel"></i></div>
         <h3>Розыгрыш в HeAuc</h3>
         <p id="explain"></p>
+        <p id="heaucNotice" hidden>После подключения названия победителей и даты из архива HeAuc увидят все.</p>
         <a class="button primary" id="connect" href="/auth/hepega" hidden>Подключить HeAuc<i data-icon="right"></i></a>
         <button id="apiWheel" class="primary" hidden><i data-icon="wheel"></i>Колесо<i data-icon="external"></i></button>
         <button id="openWheel" class="primary"><i data-icon="wheel"></i>Колесо<i data-icon="external"></i></button>

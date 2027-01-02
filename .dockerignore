@@ -10,4 +10,5 @@
 !extension/**
 !heauc-api.js
 !scores.js
+!club-store.js
 !movie-search.js

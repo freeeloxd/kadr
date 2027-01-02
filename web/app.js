@@ -79,6 +79,7 @@ const validYear=y=>Number.isInteger(y)&&y>=1980&&y<=2027;
 const profiles={personal:'Я',friend:'Слава'};
 const labels={movie:'Фильм',series:'Сериал',anime:'Аниме',cartoon:'Мультфильм'};
 let profile=read('profile','personal');
+if(!Object.hasOwn(profiles,profile))profile='personal';
 let filters=read('filters',{selected:[],from:null,to:null});
 for(const key of ['from','to'])if(!validYear(filters[key]))filters[key]=null;
 if(filters.from>filters.to&&filters.to!==null)filters.from=filters.to=null;
@@ -113,6 +114,34 @@ const canonical=s=>s.trim().replace(/\s+/g,' ').toLowerCase();
 const contains=(lots,m)=>lots.some(x=>(m.id!=null&&x.movie?.id===m.id)||canonical(x.title).replace(/ё/g,'е')===canonical(full(m)).replace(/ё/g,'е'));
 const guestKey=()=> 'hepega.'+profile;
 const guestState=()=>read(guestKey(),{lots:[],winners:[]});
+let clubCopy=offline?null:read('club',null);
+function sharedAuction(){
+ return {lots:clubCopy?.room.lists[profile]||[],winners:[]};
+}
+function roomPayload(){
+ const payload={};
+ if(clubCopy?.signature)payload.backup=clubCopy;
+ if(!read('listsImported',false)){
+   payload.legacy={};
+   for(const name of Object.keys(profiles)){
+     const old=read('hepega.'+name,{});
+     payload.legacy[name]={
+       lots:(old.lots||[]).map(({movie})=>({movie})),
+       winners:(old.winners||[]).filter(w=>!w.local).map(({id,title,time})=>({id,title,time}))
+     };
+   }
+ }
+ return payload;
+}
+function receiveRoom({room,signature}){
+ if(!room||clubCopy&&room.updated<=clubCopy.room.updated)return;
+ clubCopy={room,signature};
+ write('club',clubCopy);
+ if(!hosted||offline)return;
+ if(!loaded){sync();return;}
+ applyAuction(sharedAuction());
+ if(route()==='history')drawHistory();
+}
 const startHelp='Для связи с Hepega запусти сайт через npm start и открой http://127.0.0.1:4173.';
 async function api(name,body){
  if(offline)throw new Error(startHelp);
@@ -398,17 +427,23 @@ function movieFor(item){
 }
 function winnerList(){
  const legacy=auction.winners.filter(item=>!item.local);
- return [...remoteWins,...legacy].sort((a,b)=>Number(!!b.live)-Number(!!a.live)||b.time-a.time);
+ const unique=new Map();
+ for(const item of [...remoteWins,...legacy,...(clubCopy?.room.winners||[])]){
+   const id=item.id||item.title+':'+item.time;
+   if(!item.live||!unique.has(id)||unique.get(id).live)unique.set(id,item);
+ }
+ return [...unique.values()].sort((a,b)=>Number(!!b.live)-Number(!!a.live)||b.time-a.time);
 }
 function winnerMovies(){return winnerList().map(movieFor);}
 function drawHistory(){
  const list=winnerList();
  $('winners').replaceChildren();
- $('refresh').hidden=!heSession.connected;
+ $('refresh').hidden=offline;
  $('refresh').disabled=readingHistory;
  $('historyLogin').hidden=!heSession.available||heSession.connected;
  $('historyStatus').textContent=readingHistory&&!list.length?'Проверяем колесо и архив…':
-   !heSession.connected?(heSession.available?'В этом браузере HeAuc не подключён. Войди с аккаунтом, с которого крутили колесо.':'Победители из связанного окна HeAuc появятся здесь.'):
+   hosted&&!offline&&list.length&&!historyNote?'Общая история. Названия победителей и даты из HeAuc видны всем.':
+   !heSession.connected?(heSession.available?'История общая. При подключении HeAuc названия победителей и даты из архива увидят все.':'Победители из связанного окна HeAuc появятся здесь.'):
    historyNote||(remoteWins.some(x=>x.live)?'Победитель уже определён. После завершения аукциона запись перейдёт в архив.':
    remoteWins.length?'Показываем победителей колеса и завершённых аукционов.':'В подключённом аккаунте пока нет победителей.');
  for(const item of list){
@@ -429,10 +464,12 @@ async function loadWinners(force=false){
  try{
    const result=await api('heauc/history',{});
    if(session!==heSession||!heSession.connected)return;
+   receiveRoom(result);
    const ids=new Set(result.winners.map(item=>item.id));
    const previous=remoteWins.filter(item=>!ids.has(item.id)&&(item.live?result.currentError:result.archiveError));
    remoteWins=[...result.winners,...previous];
-   historyNote=result.currentError?'Колесо недоступно. '+result.currentError:
+   historyNote=result.syncError?'Общая история временно недоступна. Повторим синхронизацию.':
+     result.currentError?'Колесо недоступно. '+result.currentError:
      result.archiveError?'Архив недоступен. '+result.archiveError:
      result.pending?'Ждём победителя. При выбывании учитываем только финал.':'';
    replaceInitial();
@@ -504,7 +541,7 @@ async function transferLots(acceptExtras=false){
  }finally{pending=false;updateButtons();drawAuction();}
 }
 $('apiWheel').onclick=()=>transferLots();
-$('refresh').onclick=()=>loadWinners(true);
+$('refresh').onclick=()=>Promise.all([journal.sync(),loadWinners(true)]);
 $('disconnect').onclick=async()=>{
  try{
    await api('heauc/logout',{});
@@ -513,7 +550,7 @@ $('disconnect').onclick=async()=>{
  }catch(e){notice(e.message);}
 };
 window.addEventListener('pageshow',e=>{if(e.persisted)connectStatus();});
-setInterval(()=>{if(!document.hidden&&route()==='history')loadWinners();},30000);
+setInterval(()=>{if(!document.hidden&&heSession.connected)loadWinners();},30000);
 function drawAuction(){
  const n=auction.lots.length;
  $('lotsTitle').textContent=n+' / 24';
@@ -532,6 +569,7 @@ function drawAuction(){
  }
  const ready=!!document.documentElement?.dataset.kadrBridge;
  $('connect').hidden=!heSession.available||heSession.connected;
+ $('heaucNotice').hidden=$('connect').hidden;
  $('disconnect').hidden=$('apiWheel').hidden=!heSession.connected;
  $('openWheel').hidden=heSession.connected||(heSession.available&&!ready);
  $('setup').hidden=!hosted||ready||offline||heSession.connected;
@@ -568,7 +606,16 @@ async function sync(){
    const initial=!loaded;
    hosted=!!data.cloud;
    if(hosted)ttl=data.ttl;
-   applyAuction(hosted?guestState():data);
+   if(hosted&&!offline){
+     if(profiles.personal==='Я'){
+       profiles.personal='Общий';
+       displayProfile();
+       $('listLabel').textContent='Общие списки';
+       $('listNotice').hidden=false;
+     }
+     if(!clubCopy)return;
+     applyAuction(sharedAuction());
+   }else applyAuction(hosted?guestState():data);
    if(initial&&hosted)connectStatus();
    if(initial || (ttl>0 && historyItems.some(m=>Date.now()-m.time>=ttl*3600000))){
      expire();if(route()==='history')render();
@@ -597,7 +644,13 @@ async function editList(action,value){
  revision++;
  pending=true;updateButtons();
  try{
-   if(hosted){
+   if(hosted&&!offline){
+     const input={action};
+     if(action==='add')input.movie=value;
+     if(action==='remove')input.id=auction.lots.find(x=>x.title===value)?.id;
+     if(action==='clear')input.ids=value;
+     receiveRoom(await api('club/list',input));
+   }else if(hosted){
      const state=guestState();
      if(action==='clear')state.lots=[];
      if(action==='remove')state.lots=state.lots.filter(x=>x.title!==value);
@@ -620,7 +673,10 @@ $('add').onclick=()=>{
  const lot=auction.lots.find(x=>contains([x],current));
  return lot?editList('remove',lot.title):editList('add',current);
 };
-$('clearLots').onclick=()=>confirmAction('Очистить список?','Сохранённые фильмы и прошлые результаты останутся. Открытые аукционы HeAuc не изменятся.',()=>editList('clear'));
+$('clearLots').onclick=()=>{
+ const ids=auction.lots.map(lot=>lot.id);
+ confirmAction('Очистить список?',(hosted&&!offline?'Фильмы исчезнут из списка у всех. ':'')+'Оценки, прошлые результаты и открытые аукционы сохранятся.',()=>editList('clear',ids));
+};
 $('openWheel').onclick=async()=>{
  if(pending||auction.lots.length<2)return;
  if(hosted){
@@ -637,17 +693,21 @@ $('openWheel').onclick=async()=>{
  finally{pending=false;updateButtons();drawAuction();}
 };
 document.addEventListener('kadr-ready',()=>{if(route()==='wheel')drawAuction();});
-function switchProfile(key){
- if(pending)return;
- $('connection').textContent='';
- revision++;profile=key;write('profile',profile);menus();
- $('who').textContent=profiles[key];$('avatar').textContent=profiles[key][0];
- $('profile').setAttribute('aria-label','Профиль · '+profiles[key]);
+function displayProfile(){
+ $('who').textContent=profiles[profile];$('avatar').textContent=profiles[profile][0];
+ $('profile').setAttribute('aria-label',(hosted&&!offline?'Список · ':'Профиль · ')+profiles[profile]);
+ $('listNotice').textContent='Список «'+profiles[profile]+'» виден всем. Добавлять и убирать фильмы может каждый.';
  for(const b of $('profiles').querySelectorAll('button')){
    const active=b.dataset.profile===profile;b.setAttribute('aria-pressed',active);b.textContent=profiles[b.dataset.profile];
    if(active)b.insertAdjacentHTML('beforeend',icon('check'));
    b.onclick=()=>switchProfile(b.dataset.profile);
  }
+}
+function switchProfile(key){
+ if(pending)return;
+ $('connection').textContent='';
+ revision++;profile=key;write('profile',profile);menus();
+ displayProfile();
  loaded=false;auction={lots:[],winners:[]};updateButtons();drawAuction();sync();
 }
 function render(){
@@ -660,12 +720,12 @@ function render(){
    if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');
  });
  if(name==='history'){
-   expire();drawHistory();loadWinners();
+   expire();drawHistory();loadWinners();journal.sync();
    $('clear').hidden=!historyItems.length;
    tiles('collection',historyItems);
  }
  if(['ratings','members','year'].includes(name)){journal.draw();journal.sync();}
- if(name==='wheel')drawAuction();
+ if(name==='wheel'){drawAuction();journal.sync();}
 }
 $('clear').onclick=()=>confirmAction('Очистить недавний подбор?','Оценки и победители HeAuc сохранятся.',()=>{historyItems=[];write('history',[]);render();});
 window.addEventListener('hashchange',()=>{if(dialog.open)dialog.close();menus();render();window.scrollTo(0,0);});
