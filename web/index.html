@@ -6,6 +6,7 @@
   <title>Свинопоиск — что смотрим?</title>
   <meta id="themeColor" name="theme-color" content="#101012">
   <script src="theme.js"></script>
+  <script defer fetchpriority="high" src="mascot.js"></script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='88'%3E🐷%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script defer src="catalog.js"></script>
@@ -17,6 +18,7 @@
   <script defer src="search.js"></script>
 </head>
 <body>
+<audio id="oink" preload="auto" src="oink.mp3"></audio>
 <header><div class="wrap bar">
   <a class="brand" href="#pick" aria-label="Свинопоиск, главная">
     <svg class="mascot" viewBox="0 0 48 44" aria-hidden="true">
@@ -157,6 +159,4 @@
 </div></footer>
 <dialog id="dialog" closedby="any" aria-labelledby="modalHeading"><button class="round" aria-label="Закрыть" id="close"><i data-icon="x"></i></button><div id="modal"></div></dialog>
 <div id="toast" role="status" hidden></div>
-<audio id="oink" preload="auto" src="oink.mp3"></audio>
-<script src="mascot.js"></script>
 </body></html>

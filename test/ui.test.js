@@ -489,7 +489,7 @@ test('Свинопоиск хрюкает при наведении и каса�
  const events={},animations=[],played=[],voice={paused:true,play(){played.push(true);return Promise.resolve();}};
  const pig={querySelector:()=>({animate(frames){animations.push(frames);},getAnimations:()=>[]}),
    addEventListener(name,fn){events[name]=fn;},closest:()=>({addEventListener(){}})};
- const ctx={document:{getElementById:()=>voice,querySelectorAll:()=>[pig]},performance:{now:()=>clock},matchMedia:()=>({matches:false})};
+ const ctx={document:{getElementById:()=>voice,querySelectorAll:()=>[pig]},performance:{now:()=>clock},matchMedia:()=>({matches:false}),setTimeout,clearTimeout};
  let clock=1;
  vm.runInNewContext(source('mascot.js'),ctx);
  events.pointerenter({pointerType:'mouse'});events.click({pointerType:'mouse'});

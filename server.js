@@ -10,6 +10,11 @@ const heauc=require('./heauc-api');
 const {syncScores}=require('./scores');
 const {normalize,kinomigLinks,findWinnerWatchOptions} = require('./watch');
 const {chromium} = require('playwright');
+// The Docker image includes this tiny clip. Never delay HTML for a CDN fetch
+// when running from a checkout without the built asset.
+const embeddedOink = fs.readFile(path.join(__dirname, 'web', 'oink.mp3'))
+  .then(bytes => 'data:audio/mpeg;base64,' + bytes.toString('base64'))
+  .catch(() => null);
 
 const cloud=process.env.KADR_CLOUD==='1'||process.env.RENDER==='true';
 const port=Number(cloud?process.env.PORT||10000:process.env.WEB_PORT||4173);
@@ -126,7 +131,7 @@ async function handle(req,res) {
   if (!hosts.includes(req.headers.host) || (req.headers.origin && req.headers.origin!==expected) ||
     (req.headers['sec-fetch-site']==='cross-site' && req.method==='POST'))return json(403,{error:'Доступ запрещён.'});
   res.setHeader('X-Content-Type-Options','nosniff');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; media-src 'self' data:; frame-ancestors 'none'; base-uri 'none'");
   res.setHeader('Referrer-Policy','same-origin');
   const url=new URL(req.url,origin);
   const route=url.pathname;
@@ -137,7 +142,11 @@ async function handle(req,res) {
   if(cloud && req.method==='GET' && route==='/api/heauc/status')return json(200,heauc.status(req));
   if(req.method==='GET' && Object.hasOwn(assets,route)){
     const name=assets[route];
-    const bytes=name==='oink.mp3'?await require('./web/oink-source').readOink():await fs.readFile(path.join(__dirname,'web',name));
+    let bytes=name==='oink.mp3'?await require('./web/oink-source').readOink():await fs.readFile(path.join(__dirname,'web',name));
+    if(name==='index.html'){
+      const clip=await embeddedOink;
+      if(clip)bytes=bytes.toString().replace('src="oink.mp3"','src="'+clip+'"');
+    }
     if(name.endsWith('.zip'))res.setHeader('Content-Disposition','attachment; filename="kadr-heauc.zip"');
     res.writeHead(200,{'Content-Type':mime[name.split('.').pop()],'Cache-Control':(name.endsWith('.jpg')||name.endsWith('.mp3'))?'private, max-age=3600':'no-cache'});
     return res.end(bytes);
