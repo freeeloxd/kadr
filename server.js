@@ -14,8 +14,8 @@ const {chromium} = require('playwright');
 const cloud=process.env.KADR_CLOUD==='1'||process.env.RENDER==='true';
 const port=Number(cloud?process.env.PORT||10000:process.env.WEB_PORT||4173);
 const origin=cloud && process.env.RENDER_EXTERNAL_HOSTNAME?'https://'+process.env.RENDER_EXTERNAL_HOSTNAME:'http://127.0.0.1:'+port;
-const assets={'/club.js':'club.js','/club.css':'club.css','/search.js':'search.js','/theme.js':'theme.js','/ratings.js':'ratings.js','/ratings.css':'ratings.css','/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
-const mime={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',jpg:'image/jpeg'};
+const assets={'/mascot.js':'mascot.js','/oink.mp3':'oink.mp3','/club.js':'club.js','/club.css':'club.css','/search.js':'search.js','/theme.js':'theme.js','/ratings.js':'ratings.js','/ratings.css':'ratings.css','/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/catalog.js':'catalog.js','/hero.jpg':'hero.jpg','/grid.jpg':'grid.jpg'};
+const mime={mp3:'audio/mpeg',html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css',jpg:'image/jpeg'};
 const profiles = cloud ? {personal:null,friend:null} : {personal:new Auction('personal'),friend:new Auction('friend')};
 if(cloud)assets['/kadr-heauc.zip']='kadr-heauc.zip';
 mime.zip='application/zip';
@@ -137,9 +137,9 @@ async function handle(req,res) {
   if(cloud && req.method==='GET' && route==='/api/heauc/status')return json(200,heauc.status(req));
   if(req.method==='GET' && Object.hasOwn(assets,route)){
     const name=assets[route];
-    const bytes=await fs.readFile(path.join(__dirname,'web',name));
+    const bytes=name==='oink.mp3'?await require('./web/oink-source').readOink():await fs.readFile(path.join(__dirname,'web',name));
     if(name.endsWith('.zip'))res.setHeader('Content-Disposition','attachment; filename="kadr-heauc.zip"');
-    res.writeHead(200,{'Content-Type':mime[name.split('.').pop()],'Cache-Control':name.endsWith('.jpg')?'private, max-age=3600':'no-cache'});
+    res.writeHead(200,{'Content-Type':mime[name.split('.').pop()],'Cache-Control':(name.endsWith('.jpg')||name.endsWith('.mp3'))?'private, max-age=3600':'no-cache'});
     return res.end(bytes);
   }
   const profile=url.searchParams.get('profile')||'personal';
@@ -212,7 +212,7 @@ async function handle(req,res) {
 
 if(require.main===module){
   const openSite=()=>{
-    console.log('Сайт «не придумал» доступен по адресу '+origin);
+    console.log('Сайт «Свинопоиск» доступен по адресу '+origin);
     if(process.argv.includes('--open') && process.platform==='darwin'){
       execFile('/usr/bin/open',[origin],err=>{if(err)console.error('Открой адрес вручную в браузере.');});
     }
@@ -222,7 +222,7 @@ if(require.main===module){
     if(err.code==='EADDRINUSE' && process.argv.includes('--open')){
       try{
         const response=await fetch(origin,{signal:AbortSignal.timeout(2000),redirect:'error'});
-        if(response.ok && (await response.text()).includes('<title>не придумал — что смотрим?</title>'))return openSite();
+        if(response.ok && (await response.text()).includes('<title>Свинопоиск — что смотрим?</title>'))return openSite();
       }catch{}
     }
     console.error(err.code==='EADDRINUSE'? 'Порт занят. Проверь '+origin+' или измени WEB_PORT в .env.' : 'Ошибка запуска сайта: '+err.code);

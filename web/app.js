@@ -386,6 +386,7 @@ function exportLots(){
    list,file,copy,link('Перейти на Hepega','https://hepega.com/auc','link'));
 }
 let heSession={connected:false,available:false},remoteWins=[],readingHistory=false,lastHistory=0;
+let historyNote='',lastConnectionCheck=0;
 function movieFromTitle(raw){
  const value=raw.trim(),m=value.match(/^(.+?)\s*\(((?:19|20)\d{2})\)$/);
  return m?{title:m[1],year:Number(m[2])}:{title:value};
@@ -397,21 +398,23 @@ function movieFor(item){
 }
 function winnerList(){
  const legacy=auction.winners.filter(item=>!item.local);
- return [...remoteWins,...legacy].sort((a,b)=>b.time-a.time);
+ return [...remoteWins,...legacy].sort((a,b)=>Number(!!b.live)-Number(!!a.live)||b.time-a.time);
 }
 function winnerMovies(){return winnerList().map(movieFor);}
 function drawHistory(){
  const list=winnerList();
  $('winners').replaceChildren();
  $('refresh').hidden=!heSession.connected;
+ $('refresh').disabled=readingHistory;
  $('historyLogin').hidden=!heSession.available||heSession.connected;
- $('historyStatus').textContent=readingHistory?'Загружаем результаты…':
-   heSession.connected?'После последнего выбывания заверши аукцион в HeAuc. Здесь появится победитель.':
-   heSession.available?'Подключи аккаунт, чтобы видеть победителей завершённых аукционов.':'Победители из связанного окна HeAuc появятся здесь.';
+ $('historyStatus').textContent=readingHistory&&!list.length?'Проверяем колесо и архив…':
+   !heSession.connected?(heSession.available?'В этом браузере HeAuc не подключён. Войди с аккаунтом, с которого крутили колесо.':'Победители из связанного окна HeAuc появятся здесь.'):
+   historyNote||(remoteWins.some(x=>x.live)?'Победитель уже определён. После завершения аукциона запись перейдёт в архив.':
+   remoteWins.length?'Показываем победителей колеса и завершённых аукционов.':'В подключённом аккаунте пока нет победителей.');
  for(const item of list){
    const row=el('div',null,'historyEntry'),film=el('button',null,'winner');
    const title=el('span',item.title),movie=movieFor(item);
-   title.append(el('small',new Date(item.time).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'})));
+   title.append(el('small',item.live?'Текущее колесо':new Date(item.time).toLocaleString('ru-RU',{dateStyle:'medium',timeStyle:'short'})));
    film.innerHTML=icon('trophy');film.append(title);
    film.onclick=()=>info(movie.id?movie:null,item);
    const rate=el('button','Оценить','chip');
@@ -420,27 +423,36 @@ function drawHistory(){
  }
 }
 async function loadWinners(force=false){
- if(!heSession.connected||readingHistory||(!force&&Date.now()-lastHistory<12000))return;
+ if(!heSession.connected||readingHistory||(!force&&Date.now()-lastHistory<2000))return;
+ const session=heSession;
  readingHistory=true;lastHistory=Date.now();drawHistory();
- let message='';
  try{
    const result=await api('heauc/history',{});
-   if(heSession.connected){remoteWins=result.winners;replaceInitial();}
+   if(session!==heSession||!heSession.connected)return;
+   const ids=new Set(result.winners.map(item=>item.id));
+   const previous=remoteWins.filter(item=>!ids.has(item.id)&&(item.live?result.currentError:result.archiveError));
+   remoteWins=[...result.winners,...previous];
+   historyNote=result.currentError?'Колесо недоступно. '+result.currentError:
+     result.archiveError?'Архив недоступен. '+result.archiveError:
+     result.pending?'Ждём победителя. При выбывании учитываем только финал.':'';
+   replaceInitial();
  }catch(e){
+   if(session!==heSession)return;
    if(e.status===401){heSession.connected=false;remoteWins=[];drawAuction();}
-   message=e.message;
+   historyNote=e.message;
  }finally{
    readingHistory=false;drawHistory();
-   if(message)$('historyStatus').textContent=message;
  }
 }
 async function connectStatus(){
  if(offline||!hosted)return;
+ lastConnectionCheck=Date.now();
  try{
    heSession=await api('heauc/status');
+   historyNote='';
    if(!heSession.connected)remoteWins=[];
    drawAuction();drawHistory();
-   if(heSession.connected)loadWinners(true);
+   if(heSession.connected&&!readingHistory)await loadWinners(true);
  }catch{$('connection').textContent='Не удалось проверить подключение HeAuc.';}
 }
 function openWheelTab(){
@@ -525,7 +537,7 @@ function drawAuction(){
  $('setup').hidden=!hosted||ready||offline||heSession.connected;
  $('export').hidden=!n;
  $('explain').textContent=n===0?'Добавь хотя бы два варианта для розыгрыша.':n===1?'Добавь ещё один вариант, чтобы начать розыгрыш.':
-    heSession.connected?'Колесо с выбранными фильмами откроется в новой вкладке HeAuc. Включи «Выбывание», а после финала заверши аукцион.':
+    heSession.connected?'Колесо откроется в новой вкладке. После финала вернись в «Историю» за результатом.':
     heSession.available&&!ready?'Подключи аккаунт HeAuc, чтобы передать фильмы и получить результаты.':
     !hosted?'«Колесо» откроет HeAuc в отдельном окне со всеми выбранными фильмами.':
     ready?'Список будет передан в HeAuc. Запусти розыгрыш в открывшейся вкладке.':
@@ -568,14 +580,14 @@ function setup(){
  for(const step of ['Скачай ZIP и распакуй его в отдельную папку.',
    'Открой chrome://extensions и включи «Режим разработчика».',
    'Выбери «Загрузить распакованное расширение» и папку с manifest.json.',
-   'Обнови страницу «не придумал» и нажми «Колесо».']){
+   'Обнови страницу «Свинопоиск» и нажми «Колесо».']){
    list.append(el('li',step));
  }
  const zip=el('a','Скачать расширение для Chrome','button primary');
  zip.href='/kadr-heauc.zip';zip.download='kadr-heauc.zip';
  const manual=el('button','Перенести через TXT','plain');
  manual.onclick=exportLots;
- modal('Перенос в HeAuc',el('p','Расширение передаёт названия и годы из «не придумал» в форму HeAuc после нажатия «Колесо». Для розыгрыша только из этого списка используй пустой аукцион.'),list,zip);
+ modal('Перенос в HeAuc',el('p','Расширение передаёт названия и годы из «Свинопоиск» в форму HeAuc после нажатия «Колесо». Для розыгрыша только из этого списка используй пустой аукцион.'),list,zip);
  if(auction.lots.length)$('modal').append(manual);
 }
 $('setup').onclick=setup;
@@ -676,4 +688,10 @@ if(location.search){
  }
 }
 setInterval(()=>{if(!document.hidden)sync();},2500);
-window.addEventListener('focus',()=>{sync();journal.sync();if(route()==='history'||route()==='pick')loadWinners();});
+function checkWheelOnReturn(){
+ if(document.hidden||pending||readingHistory)return;
+ if(heSession.connected)loadWinners();
+ else if(Date.now()-lastConnectionCheck>3000)connectStatus();
+}
+window.addEventListener('focus',()=>{sync();journal.sync();checkWheelOnReturn();});
+document.addEventListener('visibilitychange',checkWheelOnReturn);

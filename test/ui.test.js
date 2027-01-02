@@ -463,3 +463,45 @@ test('Обсуждения доступны без оценки, ввод выв
  assert.equal(fresh.run('journal.films()[0].comments.length'),1);
  assert.equal(startUi(memory).run('journal.films()[0].comments.length'),1);
 });
+
+test('После возвращения с колеса виден победитель, затем одна запись архива',async()=>{
+ const {run,nodes:n,events}=startUi();
+ run(`heSession={available:true,connected:true};
+   location.hash='#wheel';
+   let checks=0;
+   api=async name=>{
+     if(name!=='heauc/history')throw Error('Только история');
+     checks++;return {winners:[{id:'heauc:x',title:'Пример (2025)',live:true}]};
+   }`);
+ events.visibilitychange({});
+ await Promise.resolve();
+ assert.equal(run('checks'),1);
+ run("location.hash='#history';render()");
+ assert.equal(n.winners.children.length,1);
+ assert.equal(n.winners.children[0].children[0].children[0].children[0].textContent,'Текущее колесо');
+ await run("api=async()=>({winners:[{id:'heauc:x',title:'Пример (2025)',time:123}]});loadWinners(true)");
+ assert.equal(n.winners.children.length,1);
+ assert.equal(run('remoteWins[0].live'),undefined);
+ assert.equal(run('excluded({title:"Пример",year:2025})'),true);
+});
+
+test('Свинопоиск хрюкает при наведении и касании без наложения звука',async()=>{
+ const events={},animations=[],played=[],voice={paused:true,play(){played.push(true);return Promise.resolve();}};
+ const pig={querySelector:()=>({animate(frames){animations.push(frames);},getAnimations:()=>[]}),
+   addEventListener(name,fn){events[name]=fn;},closest:()=>({addEventListener(){}})};
+ const ctx={document:{getElementById:()=>voice,querySelectorAll:()=>[pig]},performance:{now:()=>clock},matchMedia:()=>({matches:false})};
+ let clock=1;
+ vm.runInNewContext(source('mascot.js'),ctx);
+ events.pointerenter({pointerType:'mouse'});events.click({pointerType:'mouse'});
+ assert.equal(played.length,1);
+ assert.equal(animations.length,1);
+ assert.match(animations[0][1].transform,/scale\(1\./);
+ clock+=1200;
+ events.pointerenter({pointerType:'touch'});
+ assert.equal(played.length,1);
+ events.click({pointerType:'touch'});
+ assert.equal(played.length,2);
+ assert.equal(animations.length,2);
+ assert.match(source('index.html'),/<title>Свинопоиск/);
+ assert.doesNotMatch(source('index.html'),/не придумал/);
+});

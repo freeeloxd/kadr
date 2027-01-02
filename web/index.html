@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>не придумал — что смотрим?</title>
+  <title>Свинопоиск — что смотрим?</title>
   <meta id="themeColor" name="theme-color" content="#101012">
   <script src="theme.js"></script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='88'%3E🐷%3C/text%3E%3C/svg%3E">
@@ -18,18 +18,22 @@
 </head>
 <body>
 <header><div class="wrap bar">
-  <a class="brand" href="#pick" aria-label="не придумал, главная">
+  <a class="brand" href="#pick" aria-label="Свинопоиск, главная">
     <svg class="mascot" viewBox="0 0 48 44" aria-hidden="true">
-      <g id="pig">
+      <g id="pigFace">
         <path fill="#f697af" d="M5 19C1 14 0 4 3 2c2-2 12 1 16 6h10c4-5 14-8 16-6 3 2 2 12-2 17Z"/>
         <path fill="#c94d7a" d="m6 6 9 4-7 6zm36 0-9 4 7 6Z"/>
         <path fill="#ffb5c3" d="M24 5C11 5 2 14 2 26c0 11 9 16 22 16s22-5 22-16C46 14 37 5 24 5Z"/>
         <path fill="#15141c" d="M3 16q9-2 18 0h6q9-2 18 0v3l-2 1q-1 8-8 8c-5 0-7-3-9-8h-4c-2 5-4 8-9 8q-7 0-8-8l-2-1Z"/>
         <path d="m11 22 4-4m17 4 4-4" stroke="#fef8ff" stroke-width="2.3" stroke-linecap="round"/>
+      </g>
+      <g class="snout">
+        <g id="nose">
         <ellipse cx="24" cy="32" rx="9" ry="6.5" fill="#ec7795"/>
         <path stroke="#6b2947" stroke-width="3" stroke-linecap="round" d="M21 31v2m6-2v2"/>
+        </g>
       </g>
-    </svg>не придумал
+    </svg>Свинопоиск
   </a>
   <nav aria-label="Разделы">
     <a href="#pick"><i data-icon="shuffle"></i>Подбор</a>
@@ -144,7 +148,7 @@
   </section>
 </main>
 <footer><div class="wrap">
-  <a href="#pick" class="footBrand"><svg class="mascot" viewBox="0 0 48 44" aria-hidden="true"><use href="#pig"/></svg> не придумал</a>
+  <a href="#pick" class="footBrand"><svg class="mascot" viewBox="0 0 48 44" aria-hidden="true"><use href="#pigFace"/><g class="snout"><use href="#nose"/></g></svg> Свинопоиск</a>
   <div class="footLinks">
     <a href="https://hepega.com/auc" target="_blank" rel="noopener noreferrer"><i data-icon="wheel"></i>HeAuc</a>
     <a href="https://www.kinopoisk.ru/" target="_blank" rel="noopener noreferrer"><i data-icon="movie"></i>Кинопоиск</a>
@@ -153,4 +157,6 @@
 </div></footer>
 <dialog id="dialog" closedby="any" aria-labelledby="modalHeading"><button class="round" aria-label="Закрыть" id="close"><i data-icon="x"></i></button><div id="modal"></div></dialog>
 <div id="toast" role="status" hidden></div>
+<audio id="oink" preload="auto" src="oink.mp3"></audio>
+<script src="mascot.js"></script>
 </body></html>

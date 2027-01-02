@@ -92,6 +92,42 @@ function winners(data){
   }
   return [...unique.values()].sort((a,b)=>b.time-a.time);
 }
+// In elimination mode every roll except the final one names a loser.
+// Only use a winner explicitly identified by HeAuc, never roll order.
+function wheelWinner(state){
+  const auction=state?.auction;
+  if(!auction?.id)return null;
+  const lots=Array.isArray(state.lots)?state.lots:[];
+  const winnerId=auction.wheelWinnerId??state.winner?.lotId;
+  const flagged=lots.filter(lot=>lot?.isWinner===true);
+  const winner=winnerId!=null?lots.find(lot=>lot?.id===winnerId):
+    flagged.length===1?flagged[0]:null;
+  const title=state.winner?.name||winner?.name;
+  if(typeof title!=='string'||!title.trim())return null;
+  return {id:'heauc:'+auction.id,title:title.trim(),live:true};
+}
+
+async function readHistory(call){
+  const [history,current]=await Promise.allSettled([
+    call('history?limit=50').then(winners),
+    call('current?include=auction,lots').then(data=>{
+      if(data?.state===undefined)throw failure(502,'Не удалось проверить текущее колесо.');
+      return data.state;
+    })
+  ]);
+  if(history.status==='rejected'&&current.status==='rejected')throw history.reason;
+  for(const result of [history,current]){
+    if(result.reason?.status===401)throw result.reason;
+  }
+  const archived=history.value||[];
+  const live=wheelWinner(current.value);
+  const response={winners:archived};
+  if(live&&!archived.some(item=>item.id===live.id))response.winners=[live,...archived];
+  if(current.value?.auction?.id&&!live)response.pending=true;
+  if(current.status==='rejected')response.currentError=current.reason.message;
+  if(history.status==='rejected')response.archiveError=history.reason.message;
+  return response;
+}
 async function sendLots(titles,acceptExtras,call){
   if(!Array.isArray(titles)||titles.length<2||titles.length>24||
      titles.some(t=>typeof t!=='string'||!t.trim()||t.length>260||/[\r\n]/.test(t))||
@@ -129,8 +165,8 @@ async function run(req,res,action,input){
     headers:{Authorization:'Bearer '+session.access,'Content-Type':'application/json'},
     method:payload?'POST':'GET',body:payload?JSON.stringify(payload):undefined
   });
-  if(action==='history')return {winners:winners(await call('history?limit=50'))};
+  if(action==='history')return readHistory(call);
   if(action==='lots')return sendLots(input.titles,input.acceptExtras===true,call);
   throw failure(404,'Нет такого действия.');
 }
-module.exports={callbackPath,status,authorize,run,winners,sendLots};
+module.exports={callbackPath,status,authorize,run,winners,sendLots,readHistory};

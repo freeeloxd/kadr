@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Кадр → HeAuc",
+  "name": "Свинопоиск → HeAuc",
   "description": "По нажатию «Колесо» открывает HeAuc и добавляет фильмы из выбранного списка.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minimum_chrome_version": "102",
   "permissions": ["storage"],
   "background": {"service_worker": "worker.js"},

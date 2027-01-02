@@ -42,4 +42,4 @@ async function importList(titles){
 }
 chrome.runtime.sendMessage({type:'consume'}).then(data=>{
   if(data?.titles)return importList(data.titles);
-}).catch(()=>alert('Кадр не смог подтвердить все лоты. Проверь список в HeAuc. Уже добавленные варианты сохранятся.'));
+}).catch(()=>alert('Свинопоиск не смог подтвердить все лоты. Проверь список в HeAuc. Уже добавленные варианты сохранятся.'));

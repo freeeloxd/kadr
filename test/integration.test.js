@@ -72,6 +72,7 @@ test('OAuth проверяет state, скрывает токены, читае�
      return Response.json({access_token:token,refresh_token:randomUUID(),expires_in:21600});
    }
    assert.equal(params.headers.Authorization,'Bearer '+token);
+   if(url.endsWith('/heauc/current?include=auction,lots'))return Response.json({state:null});
    assert.match(url,/public\/heauc\/history/);
    return Response.json({auctions:[]});
  });
@@ -86,4 +87,39 @@ test('OAuth проверяет state, скрывает токены, читае�
  assert.deepEqual(await api.run(session,res(),'history',{}),{winners:[]});
  session.headers.cookie+='tampered';
  assert.equal(api.status(session).connected,false);
+});
+
+test('Выбывание в действующем аукционе показывает только подтверждённого победителя',async()=>{
+ const state={auction:{id:'wheel-1',wheelMode:'elimination',wheelWinnerId:null},
+   lots:[{id:'one',name:'Остался'},{id:'two',name:'Выбыл'}],wheel:[{name:'Выбыл'}]};
+ const archived={id:'prev',archivedAt:100,winner:{name:'Первый'}};
+ const auctions=[archived];
+ const read=()=>api.readHistory(async path=>{
+   if(path==='history?limit=50')return {auctions};
+   assert.equal(path,'current?include=auction,lots');return {state};
+ });
+ assert.deepEqual((await read()).winners.map(w=>w.title),['Первый']);
+ state.auction.wheelWinnerId='one';
+ const live={id:'heauc:wheel-1',title:'Остался',live:true};
+ assert.deepEqual((await read()).winners[0],live);
+ state.auction.wheelWinnerId=null;state.lots[0].isWinner=true;
+ assert.deepEqual((await read()).winners[0],live);
+ state.lots[1].isWinner=true;
+ assert.equal((await read()).winners.length,1);
+ state.lots[1].isWinner=false;
+ auctions.unshift({id:'wheel-1',archivedAt:123,winner:{name:'Остался'}});
+ assert.deepEqual((await read()).winners,api.winners({auctions}));
+});
+test('При сбое архива доступно колесо и наоборот, истёкший сеанс требует входа',async()=>{
+ const failed=new Error('Нет ответа');
+ const active={state:{auction:{id:'w'},lots:[{name:'А',isWinner:true}]}};
+ const archive={auctions:[{id:'a',archivedAt:12,winner:{name:'Б'}}]};
+ const read=broken=>api.readHistory(async path=>{
+   if(path.startsWith(broken))throw failed;
+   return path.startsWith('current')?active:archive;
+ });
+ assert.equal((await read('history')).winners[0].title,'А');
+ assert.equal((await read('current')).winners[0].title,'Б');
+ failed.status=401;
+ await assert.rejects(read('history'),{status:401});
 });
